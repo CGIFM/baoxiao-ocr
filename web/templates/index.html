@@ -344,6 +344,14 @@ document.addEventListener("dragover", e => e.preventDefault());
 document.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) { $("#path").value = f.path; scan(); } });
 $("#path").addEventListener("keydown", e => { if (e.key === "Enter") scan(); });
 
+// 点击主区空白处取消选择/剪贴板（Esc 键被中文输入法拦截时的可靠替代）
+document.querySelector(".content").addEventListener("click", e => {
+  if ((selected.size || clipboard.length) &&
+      (e.target.id === "orders" || e.target.classList.contains("content") || e.target.classList.contains("summary"))) {
+    selected.clear(); clipboard = []; $("#status").textContent = ""; render();
+  }
+});
+
 loadHistory();
 </script>
 </body>
