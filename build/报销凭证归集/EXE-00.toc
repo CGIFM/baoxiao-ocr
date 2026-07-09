@@ -54,7 +54,7 @@
  [],
  False,
  False,
- 1783586536,
+ 1783586782,
  [('runw',
    '/Users/cgifm/Projects/baoxiao-ocr/.venv/lib/python3.12/site-packages/PyInstaller/bootloader/Darwin-64bit/runw',
    'EXECUTABLE')],

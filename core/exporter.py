@@ -81,7 +81,7 @@ def export_pdf(orders: list, out_path: str, title: str = "报销凭证汇总", p
         for ri, r in enumerate(o.receipts):
             _draw_header(c, o, cur_page, total_pages, font, W, Hh, M, header_h,
                          f"{ri+1}/{len(o.receipts)}")
-            _draw_receipt(c, r, font, W, Hh, M, header_h, gap)
+            _draw_receipt(c, r, o, font, W, Hh, M, header_h, gap)
             c.showPage()
             cur_page += 1
             if progress:
@@ -179,7 +179,7 @@ def _draw_header(c, order: Order, page_no, total_pages, font, W, H, M, header_h,
     c.drawRightString(W - M - 6, H - M - 34, f"第 {page_no}/{total_pages} 页")
 
 
-def _draw_receipt(c, r, font, W, H, M, header_h, gap):
+def _draw_receipt(c, r, order, font, W, H, M, header_h, gap):
     # 图片区
     top = H - M - header_h - gap
     avail_w = W - 2 * M - 8
@@ -206,7 +206,7 @@ def _draw_receipt(c, r, font, W, H, M, header_h, gap):
         c.setFillColorRGB(0.5, 0.5, 0.5)
         c.drawString(M, top - 20, "[无图片]")
 
-    # 底部票据说明
+    # 底部票据说明（金额统一显示订单金额，不以单张为准）
     c.setFont(font, 8)
     c.setFillColorRGB(0.45, 0.45, 0.45)
     src = f"{r.source_file}" + (f" 第{r.source_page}页" if r.source_page else "")
@@ -214,6 +214,6 @@ def _draw_receipt(c, r, font, W, H, M, header_h, gap):
     if r.invoice_no:
         line1 += f"  ·  发票号：{r.invoice_no}"
     c.drawString(M, M + 16, line1[:100])
-    if r.amount is not None or r.description:
-        extra = (f"金额：¥{r.amount:.2f}  " if r.amount is not None else "") + (r.description or "")
+    if order.amount is not None or r.description:
+        extra = (f"订单金额：¥{order.amount:.2f}  " if order.amount is not None else "") + (r.description or "")
         c.drawString(M, M + 6, extra[:100])
