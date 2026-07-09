@@ -79,6 +79,39 @@ def api_regroup():
     return jsonify({"orders": [order_dict(o) for o in STATE["orders"]]})
 
 
+@app.route("/api/move", methods=["POST"])
+def api_move():
+    """把指定票据从原订单移动到目标订单；删空订单；refresh + 重新编号。"""
+    data = request.json or {}
+    ids = set(data.get("receipt_ids", []))
+    target = data.get("target_order", "")
+    if not ids or not target:
+        return jsonify({"error": "缺少 receipt_ids 或 target_order"}), 400
+    moved = []
+    for o in STATE["orders"]:
+        keep, cur = [], []
+        for r in o.receipts:
+            (cur if r.id in ids else keep).append(r)
+        o.receipts = keep
+        moved.extend(cur)
+    if not moved:
+        return jsonify({"error": "没找到要移动的票据"}), 400
+    for o in STATE["orders"]:
+        if o.id == target:
+            o.receipts.extend(moved)
+            break
+    from core.classifier import _date_key
+    STATE["orders"] = [o for o in STATE["orders"] if o.receipts]
+    for o in STATE["orders"]:
+        o.refresh()
+    STATE["orders"].sort(key=lambda o: (_date_key(o.date), -o.amount))
+    for i, o in enumerate(STATE["orders"], 1):
+        o.id = f"订单{i}"
+    STATE["receipts"] = [r for o in STATE["orders"] for r in o.receipts]
+    return jsonify({"orders": [order_dict(o) for o in STATE["orders"]],
+                    "moved": len(moved)})
+
+
 @app.route("/api/export", methods=["POST"])
 def api_export():
     orders = STATE.get("orders", [])
