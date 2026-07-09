@@ -62,6 +62,15 @@
   .status.err { color: var(--danger); } .status.ok { color: var(--ok); } .status.sel { color: var(--primary); font-weight: 600; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
   .hint kbd { background: #eef0f4; border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; font-size: 11px; }
+  .save-bar { display: flex; align-items: center; gap: 12px; padding: 5px 22px; background: #eef1f6; border-bottom: 1px solid var(--border); font-size: 12px; flex-shrink: 0; }
+  .save-status { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  .save-dot { width: 8px; height: 8px; border-radius: 50%; background: #bbb; }
+  .save-status.dirty .save-dot { background: var(--danger); }
+  .save-status.saving .save-dot { background: #f0a020; }
+  .save-status.saved .save-dot { background: var(--ok); }
+  .save-btn { padding: 3px 12px; font-size: 12px; }
+  #toast { position: fixed; bottom: 22px; right: 22px; background: rgba(40,44,52,.92); color: #fff; padding: 7px 14px; border-radius: 8px; font-size: 12px; opacity: 0; transition: opacity .3s; z-index: 200; pointer-events: none; }
+  #toast.show { opacity: 1; }
   .content { padding: 20px 22px 80px; max-width: 1300px; flex: 1; overflow-y: auto; }
   .summary { font-size: 13px; color: var(--muted); margin-bottom: 14px; } .summary b { color: var(--danger); }
   .order { background: var(--card); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 18px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.04); }
@@ -128,6 +137,11 @@
       </div>
       <div class="status" id="status">填好路径点「识别」，或拖入文件。</div>
     </header>
+    <div class="save-bar">
+      <span class="save-status saved" id="saveStatus"><span class="save-dot"></span><span id="saveText">已保存</span></span>
+      <span style="flex:1"></span>
+      <button onclick="saveNow()" class="save-btn">💾 保存</button>
+    </div>
     <div class="content">
       <div class="summary" id="summary"></div>
       <div id="orders"><div class="empty">尚未识别。点「识别」开始，或从左侧历史加载。</div></div>
@@ -139,6 +153,7 @@
   </aside>
 </div>
 <div id="lightbox" onclick="this.style.display='none'"><img id="lbImg"></div>
+<div id="toast"></div>
 
 <script>
 let state = { receipts: [], orders: [], sid: "" };
@@ -153,6 +168,32 @@ let undoStack = [];
 const $ = s => document.querySelector(s);
 const fmtAmt = a => (a === null || a === undefined) ? "—" : `¥${Number(a).toFixed(2)}`;
 function setStatus(msg, type) { const el = $("#status"); el.innerHTML = msg || ""; el.className = "status" + (type ? " " + type : ""); }
+
+// —— 保存：状态栏 + 自动保存 + 小提示 ——
+let saveTimer = null, lastSavedAt = "", toastTimer = null;
+function setSaveStatus(s) {
+  const el = $("#saveStatus"); el.className = "save-status " + s;
+  const txt = { clean: "已保存", dirty: "未保存", saving: "自动保存中…", saved: "已自动保存" + (lastSavedAt ? " · " + lastSavedAt : "") };
+  $("#saveText").textContent = txt[s] || s;
+}
+function markDirty() { setSaveStatus("dirty"); clearTimeout(saveTimer); saveTimer = setTimeout(autoSave, 1200); }
+async function autoSave() {
+  if (!state.orders.length) return;
+  setSaveStatus("saving");
+  try {
+    const r = await fetch("/api/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const j = await r.json();
+    if (j.ok) { lastSavedAt = (j.time || "").slice(11, 16); state.sid = j.sid; setSaveStatus("saved"); showToast("已自动保存"); loadHistory(); }
+  } catch (e) { setSaveStatus("dirty"); }
+}
+async function saveNow() {
+  if (!state.orders.length) return setStatus("没有可保存的内容", "err");
+  clearTimeout(saveTimer); setSaveStatus("saving");
+  const r = await fetch("/api/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const j = await r.json();
+  if (j.ok) { lastSavedAt = (j.time || "").slice(11, 16); state.sid = j.sid; setSaveStatus("saved"); setStatus("✅ 已保存", "ok"); showToast("已保存"); loadHistory(); }
+}
+function showToast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 1500); }
 
 function allReceiptIds() { return state.orders.flatMap(o => o.receipts.map(r => r.id)); }
 
@@ -202,6 +243,7 @@ async function loadSession(sid) {
   $("#path").value = j.source;
   render(); renderHistory();
   setStatus(`✅ 已加载历史（${j.orders.length} 订单）`, "ok");
+  setSaveStatus("clean");
 }
 async function deleteHistory() {
   if (!histSel.size) return;
@@ -246,6 +288,7 @@ async function scan() {
     state.receipts = j.receipts; state.orders = j.orders; state.sid = j.sid;
     render(); loadHistory();
     setStatus(`✅ 识别完成：${j.receipts.length} 张 → ${j.orders.length} 个订单`, "ok");
+    setSaveStatus("clean");
   } catch (e) { setStatus("识别失败：" + e, "err"); }
 }
 async function regroup() {
@@ -255,7 +298,7 @@ async function regroup() {
   const r = await fetch("/api/regroup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ receipts: dirty.map(id => ({ id, ...edits[id] })) }) });
   const j = await r.json();
   if (j.error) return setStatus(j.error, "err");
-  state.orders = j.orders; edits = {}; render();
+  state.orders = j.orders; edits = {}; render(); markDirty();
   setStatus("✅ 已按新金额重新归类", "ok");
 }
 async function exportPdf() {
@@ -291,7 +334,7 @@ async function paste(orderId) {
   const r = await fetch("/api/move", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ receipt_ids: clipboard, target_order: orderId }) });
   const j = await r.json();
   if (j.error) return setStatus(j.error, "err");
-  state.orders = j.orders; clipboard = []; render();
+  state.orders = j.orders; clipboard = []; render(); markDirty();
   setStatus(`✅ 已移动 ${j.moved} 张`, "ok");
 }
 async function deleteSelected() {
@@ -301,7 +344,7 @@ async function deleteSelected() {
   const r = await fetch("/api/delete_receipts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [...selected] }) });
   const j = await r.json();
   if (j.error) return setStatus(j.error, "err");
-  state.orders = j.orders; selected.clear(); render();
+  state.orders = j.orders; selected.clear(); render(); markDirty();
   setStatus("✅ 已删除", "ok");
 }
 function snapshot() { undoStack.push(JSON.stringify(state.orders)); if (undoStack.length > 40) undoStack.shift(); }
@@ -310,7 +353,7 @@ async function undo() {
   const prev = JSON.parse(undoStack.pop());
   state.orders = prev; state.receipts = prev.flatMap(o => o.receipts);
   await fetch("/api/replace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orders: prev }) });
-  render();
+  render(); markDirty();
   setStatus("↩️ 已撤销", "ok");
 }
 
@@ -327,7 +370,7 @@ function renameOrder(id, ev) {
     if (nw && nw !== old) {
       const o = state.orders.find(x => x.id === id); if (o) o.title = nw;
       await fetch("/api/rename", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ order_id: id, title: nw }) });
-      setStatus(`✅ 已重命名`, "ok");
+      setStatus(`✅ 已重命名`, "ok"); markDirty();
     } else el.textContent = old;
   };
 }
@@ -339,7 +382,7 @@ function editOrderAmount(id, ev) {
   el.onblur = async () => {
     el.contentEditable = false;
     const v = parseFloat(el.textContent.replace(/[^\d.]/g, ''));
-    if (!isNaN(v) && v !== o.amount) { o.amount = v; await syncOrders(); setStatus('✅ 订单金额已改', 'ok'); }
+    if (!isNaN(v) && v !== o.amount) { o.amount = v; await syncOrders(); setStatus('✅ 订单金额已改', 'ok'); markDirty(); }
     render();
   };
 }
@@ -429,7 +472,7 @@ function tocDrop(targetOid, ev) {
   const drag = state.orders.filter(o => dragOids.includes(o.id));
   const idx = rem.findIndex(o => o.id === targetOid);
   rem.splice(idx, 0, ...drag);
-  state.orders = rem; tocSel.clear(); renumberSync(); render();
+  state.orders = rem; tocSel.clear(); renumberSync(); render(); markDirty();
 }
 async function renumberSync() {
   state.orders.forEach((o, i) => o.id = `订单${i + 1}`);

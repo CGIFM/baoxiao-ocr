@@ -176,6 +176,31 @@ def api_history_delete():
     return jsonify({"ok": True, "left": len(sessions)})
 
 
+@app.route("/api/save", methods=["POST"])
+def api_save():
+    """把当前工作状态回写到历史（当前 session 存在则更新，否则新建）。"""
+    sid = STATE.get("sid")
+    sessions = _load_history()
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    if sid:
+        for s in sessions:
+            if s["id"] == sid:
+                s["orders"] = [order_dict(o) for o in STATE["orders"]]
+                s["summary"] = _summary(STATE["orders"])
+                s["time"] = now
+                _save_history(sessions)
+                return jsonify({"ok": True, "sid": sid, "time": now})
+    sid = uuid.uuid4().hex[:8]
+    STATE["sid"] = sid
+    sessions.insert(0, {
+        "id": sid, "time": now, "source": STATE.get("source", ""),
+        "source_name": "工作状态", "summary": _summary(STATE["orders"]),
+        "orders": [order_dict(o) for o in STATE["orders"]],
+    })
+    _save_history(sessions[:100])
+    return jsonify({"ok": True, "sid": sid, "time": now})
+
+
 @app.route("/api/regroup", methods=["POST"])
 def api_regroup():
     edits = {r["id"]: r for r in (request.json or {}).get("receipts", [])}
