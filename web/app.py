@@ -155,6 +155,101 @@ def api_scan_files():
                     "orders": [order_dict(o) for o in STATE["orders"]]})
 
 
+def _merge_receipts(new_receipts, target_oid=None):
+    """合并新票据到 STATE：指定订单归入；否则按金额匹配归入；都不行则新建订单追加。"""
+    existing = {r.id for r in STATE["receipts"]}
+    seq = len(STATE["receipts"])
+    for r in new_receipts:
+        seq += 1
+        nid = f"R{seq:03d}"
+        while nid in existing:
+            seq += 1; nid = f"R{seq:03d}"
+        r.id = nid; existing.add(nid)
+    if target_oid:
+        for o in STATE["orders"]:
+            if o.id == target_oid:
+                o.receipts.extend(new_receipts); o.refresh()
+    else:
+        from core.models import Order
+        for r in new_receipts:
+            tgt = None
+            if r.amount is not None:
+                for o in STATE["orders"]:
+                    if o.amount is not None and abs(o.amount - r.amount) <= 0.05:
+                        tgt = o; break
+            if tgt:
+                tgt.receipts.append(r); tgt.refresh()
+            else:
+                o = Order(); o.add(r); STATE["orders"].append(o)
+    for i, o in enumerate(STATE["orders"], 1):
+        o.id = f"订单{i}"
+    STATE["receipts"] = [r for o in STATE["orders"] for r in o.receipts]
+
+
+def _persist_session(source_name="工作状态"):
+    """把当前 STATE.orders 写回历史，返回 (sid, now)。"""
+    sessions = _load_history()
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    sid = STATE.get("sid")
+    if sid and any(s["id"] == sid for s in sessions):
+        for s in sessions:
+            if s["id"] == sid:
+                s["orders"] = [order_dict(o) for o in STATE["orders"]]
+                s["summary"] = _summary(STATE["orders"]); s["time"] = now
+                break
+    else:
+        sid = uuid.uuid4().hex[:8]; STATE["sid"] = sid
+        sessions.insert(0, {"id": sid, "time": now, "source": STATE.get("source", ""),
+                            "source_name": source_name, "summary": _summary(STATE["orders"]),
+                            "orders": [order_dict(o) for o in STATE["orders"]]})
+    _save_history(sessions[:100])
+    return sid, now
+
+
+@app.route("/api/add_files", methods=["POST"])
+def api_add_files():
+    """加文件到当前记录（不清空）。order_id 指定则加到该订单，否则按金额自动归。"""
+    data = request.json or {}
+    paths = [os.path.expanduser(p) for p in data.get("paths", []) if p]
+    paths = [p for p in paths if os.path.exists(p)]
+    if not paths:
+        return jsonify({"error": "未选择有效文件"}), 400
+    target_oid = data.get("order_id") or None
+    new_rs = []
+    for p in paths:
+        try:
+            new_rs.extend(scan_path(p, progress=lambda m: None))
+        except Exception:
+            pass
+    if not new_rs:
+        return jsonify({"error": "未能从文件提取票据"}), 400
+    _merge_receipts(new_rs, target_oid)
+    sid, _ = _persist_session("添加文件")
+    return jsonify({"sid": sid, "added": len(new_rs),
+                    "receipts": [receipt_dict(r) for r in STATE["receipts"]],
+                    "orders": [order_dict(o) for o in STATE["orders"]]})
+
+
+@app.route("/api/paste_image", methods=["POST"])
+def api_paste_image():
+    """粘贴图片（剪切板/微信截图），加到指定订单或自动归。"""
+    import tempfile
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"error": "无图片"}), 400
+    target_oid = request.form.get("order_id") or None
+    tmp = os.path.join(tempfile.gettempdir(), f"paste_{uuid.uuid4().hex[:6]}.png")
+    f.save(tmp)
+    new_rs = scan_path(tmp, progress=lambda m: None)
+    if not new_rs:
+        return jsonify({"error": "图片识别失败"}), 400
+    _merge_receipts(new_rs, target_oid)
+    sid, _ = _persist_session("粘贴图片")
+    return jsonify({"sid": sid, "added": len(new_rs),
+                    "receipts": [receipt_dict(r) for r in STATE["receipts"]],
+                    "orders": [order_dict(o) for o in STATE["orders"]]})
+
+
 @app.route("/api/history")
 def api_history_list():
     sessions = [{"id": s["id"], "time": s["time"], "source_name": s.get("source_name", ""),
