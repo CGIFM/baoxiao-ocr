@@ -156,6 +156,15 @@ function setStatus(msg, type) { const el = $("#status"); el.innerHTML = msg || "
 
 function allReceiptIds() { return state.orders.flatMap(o => o.receipts.map(r => r.id)); }
 
+// Shift 范围切换：目标项当前态取反，范围内全部设为该态（既能选也能取消）
+function rangeToggle(set, allIds, fromId, toId) {
+  const i1 = allIds.indexOf(fromId), i2 = allIds.indexOf(toId);
+  if (i1 < 0 || i2 < 0) return;
+  const [a, b] = [Math.min(i1, i2), Math.max(i1, i2)];
+  const target = !set.has(toId);
+  for (let i = a; i <= b; i++) target ? set.add(allIds[i]) : set.delete(allIds[i]);
+}
+
 // —— 历史 ——
 async function loadHistory() {
   try {
@@ -176,13 +185,10 @@ function renderHistory() {
 }
 let lastHistSel = null;
 function toggleHistSel(sid, ev) {
-  const checked = ev.target.checked;
   if (ev.shiftKey && lastHistSel) {
-    const ids = histSessions.map(s => s.id);
-    const i1 = ids.indexOf(lastHistSel), i2 = ids.indexOf(sid);
-    if (i1 >= 0 && i2 >= 0) { const [a, b] = [Math.min(i1, i2), Math.max(i1, i2)]; for (let i = a; i <= b; i++) histSel.add(ids[i]); }
+    rangeToggle(histSel, histSessions.map(s => s.id), lastHistSel, sid);
   } else {
-    checked ? histSel.add(sid) : histSel.delete(sid);
+    histSel.has(sid) ? histSel.delete(sid) : histSel.add(sid);
     lastHistSel = sid;
   }
   renderHistory();
@@ -265,8 +271,7 @@ async function exportPdf() {
 // —— 选择/剪切/粘贴/删除/撤销 ——
 function toggleSelect(rId, ev) {
   if (ev.shiftKey && lastSelected) {
-    const all = allReceiptIds(); const i1 = all.indexOf(lastSelected), i2 = all.indexOf(rId);
-    if (i1 >= 0 && i2 >= 0) { const [a, b] = [Math.min(i1, i2), Math.max(i1, i2)]; for (let i = a; i <= b; i++) selected.add(all[i]); }
+    rangeToggle(selected, allReceiptIds(), lastSelected, rId);
   } else {
     selected.has(rId) ? selected.delete(rId) : selected.add(rId);
     lastSelected = rId;
@@ -408,8 +413,10 @@ function renderToc() {
       <span class="toc-title">${(o.title || '(未命名)').slice(0, 22)}</span>
     </div>`).join("") : '<div class="empty-sm">暂无订单</div>';
 }
+let lastToc = null;
 function tocClick(oid, ev) {
-  if (ev.metaKey || ev.ctrlKey || ev.shiftKey) { tocSel.has(oid) ? tocSel.delete(oid) : tocSel.add(oid); renderToc(); }
+  if (ev.shiftKey && lastToc) { rangeToggle(tocSel, state.orders.map(o => o.id), lastToc, oid); renderToc(); }
+  else if (ev.metaKey || ev.ctrlKey) { tocSel.has(oid) ? tocSel.delete(oid) : tocSel.add(oid); lastToc = oid; renderToc(); }
   else { const el = document.querySelector(`.order[data-oid="${oid}"]`); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 }
 function tocDragStart(oid, ev) { dragOids = tocSel.has(oid) ? [...tocSel] : [oid]; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', oid); }
