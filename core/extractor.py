@@ -307,20 +307,19 @@ def _parse_ocr(text: str, r: Receipt):
     dm = RE_DATE.search(text)
     if dm:
         r.date = _fmt_date(dm)
-    # 金额：① 负号扣款（如 -117.87）优先 ② 实付/支付等关键字 ③ ￥最大值兜底
+    # 金额优先级：① 价税合计/小写(发票含税总额) ② 负号扣款(支付) ③ 实付/支付/合计 ④ ￥最大兜底
     amt = None
-    negs = [_to_float(x) for x in re.findall(r"-\s*(\d+\.\d{2})", text)]
-    negs = [v for v in negs if v and not _is_year(v)]
-    if negs:
-        amt = max(negs)
+    for kw in ["价税合计", "（小写）", "小写", "总额", "实付", "支付金额", "交易金额", "合计", "金额"]:
+        m = re.search(kw + r"[^\d¥￥\-]{0,10}([¥￥]?\s*\d+(?:\.\d{1,2})?)", text)
+        if m:
+            v = _to_float(m.group(1))
+            if v is not None and not _is_year(v):
+                amt = abs(v); break
     if amt is None:
-        for kw in ["实付", "支付金额", "交易金额", "合计", "金额"]:
-            m = re.search(kw + r"[^\d¥￥\-]{0,8}([¥￥]?\s*\d+(?:\.\d{1,2})?)", text)
-            if m:
-                v = _to_float(m.group(1))
-                if v is not None and not _is_year(v):
-                    amt = abs(v)
-                    break
+        negs = [_to_float(x) for x in re.findall(r"-\s*(\d+\.\d{2})", text)]
+        negs = [v for v in negs if v and not _is_year(v)]
+        if negs:
+            amt = max(negs)
     if amt is None:
         amt = _pick_amount(text)
     r.amount = amt
