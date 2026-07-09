@@ -155,8 +155,8 @@ def api_scan_files():
                     "orders": [order_dict(o) for o in STATE["orders"]]})
 
 
-def _merge_receipts(new_receipts, target_oid=None):
-    """合并新票据到 STATE：指定订单归入；否则按金额匹配归入；都不行则新建订单追加。"""
+def _merge_receipts(new_receipts, target_oid=None, force_new=False):
+    """合并新票据到 STATE：指定订单归入；否则按金额匹配归入（force_new 则直接新建）。"""
     existing = {r.id for r in STATE["receipts"]}
     seq = len(STATE["receipts"])
     for r in new_receipts:
@@ -173,7 +173,7 @@ def _merge_receipts(new_receipts, target_oid=None):
         from core.models import Order
         for r in new_receipts:
             tgt = None
-            if r.amount is not None:
+            if not force_new and r.amount is not None:
                 for o in STATE["orders"]:
                     if o.amount is not None and abs(o.amount - r.amount) <= 0.05:
                         tgt = o; break
@@ -237,17 +237,34 @@ def api_paste_image():
     f = request.files.get("file")
     if not f:
         return jsonify({"error": "无图片"}), 400
-    target_oid = request.form.get("order_id") or None
+    target_oid = request.form.get("order_id") or ""
+    oid = target_oid if target_oid not in ("", "new") else None
+    force_new = target_oid == "new"
     tmp = os.path.join(tempfile.gettempdir(), f"paste_{uuid.uuid4().hex[:6]}.png")
     f.save(tmp)
     new_rs = scan_path(tmp, progress=lambda m: None)
     if not new_rs:
         return jsonify({"error": "图片识别失败"}), 400
-    _merge_receipts(new_rs, target_oid)
+    _merge_receipts(new_rs, oid, force_new=force_new)
     sid, _ = _persist_session("粘贴图片")
     return jsonify({"sid": sid, "added": len(new_rs),
                     "receipts": [receipt_dict(r) for r in STATE["receipts"]],
                     "orders": [order_dict(o) for o in STATE["orders"]]})
+
+
+@app.route("/api/reidentify", methods=["POST"])
+def api_reidentify():
+    """重新识别某订单内所有票据的金额（图片重OCR绕过缓存，文本重新解析）。"""
+    from core import extractor
+    oid = (request.json or {}).get("order_id")
+    target = next((o for o in STATE["orders"] if o.id == oid), None)
+    if not target:
+        return jsonify({"error": "订单不存在"}), 404
+    for r in target.receipts:
+        extractor.reparse_receipt(r)
+    target.refresh()
+    sid, _ = _persist_session("重新识别")
+    return jsonify({"sid": sid, "orders": [order_dict(o) for o in STATE["orders"]]})
 
 
 @app.route("/api/history")

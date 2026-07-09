@@ -349,3 +349,26 @@ def _fmt_date(m: re.Match) -> str:
     if m.group(4):
         base += f" {m.group(4)}:{m.group(5)}"
     return base
+
+
+def reparse_receipt(r: Receipt) -> bool:
+    """重新提取某票据的金额等（图片重 OCR 绕过缓存；文本票据重新解析）。成功返回 True。"""
+    if r.method and "ocr" in r.method and r.image_path and os.path.exists(r.image_path):
+        text = baidu_ocr.ocr(r.image_path, use_cache=False)
+        if isinstance(text, dict):
+            return False
+        text = unicodedata.normalize("NFKC", text)
+        r.raw_text = text
+        r.amount = None
+        _parse_ocr(text, r)
+        return True
+    if r.raw_text:
+        r.amount = None
+        if r.kind == "行程单":
+            _parse_travel(r.raw_text, r)
+        elif r.kind == "发票":
+            _parse_invoice(r.raw_text, r)
+        else:
+            _parse_generic(r.raw_text, r)
+        return True
+    return False
