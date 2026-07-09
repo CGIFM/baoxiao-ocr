@@ -219,7 +219,6 @@ def api_move():
     STATE["orders"] = [o for o in STATE["orders"] if o.receipts]
     for o in STATE["orders"]:
         o.refresh()
-    STATE["orders"].sort(key=lambda o: (_date_key(o.date), -o.amount))
     for i, o in enumerate(STATE["orders"], 1):
         o.id = f"订单{i}"
     STATE["receipts"] = [r for o in STATE["orders"] for r in o.receipts]
@@ -243,7 +242,6 @@ def api_delete_receipts():
     for o in STATE["orders"]:
         o.receipts = [r for r in o.receipts if r.id not in ids]
     STATE["orders"] = [o for o in STATE["orders"] if o.receipts]
-    STATE["orders"].sort(key=lambda o: (_date_key(o.date), -o.amount))
     for i, o in enumerate(STATE["orders"], 1):
         o.id = f"订单{i}"
     STATE["receipts"] = [r for o in STATE["orders"] for r in o.receipts]
