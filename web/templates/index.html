@@ -6,266 +6,345 @@
 <title>报销凭证归集</title>
 <style>
   :root {
-    --bg: #f4f6fa; --card: #ffffff; --border: #e4e8ef; --text: #1a2233;
-    --muted: #6b7689; --primary: #3b6fee; --danger: #e0455a; --ok: #16a06c;
-    --accent: #f0f4ff; --sel: #3b6fee;
+    --bg: #f4f6fa; --card: #fff; --border: #e4e8ef; --text: #1a2233;
+    --muted: #6b7689; --primary: #3b6fee; --danger: #e0455a; --ok: #16a06c; --accent: #f0f4ff;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-         background: var(--bg); color: var(--text); }
-  header { position: sticky; top: 0; z-index: 10; background: var(--card);
-           border-bottom: 1px solid var(--border); padding: 14px 22px; box-shadow: 0 1px 8px rgba(0,0,0,.04); }
+  body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+  #app { display: flex; min-height: 100vh; }
+  /* 左侧历史栏 */
+  #sidebar { width: 248px; flex-shrink: 0; background: #fff; border-right: 1px solid var(--border); display: flex; flex-direction: column; transition: width .2s; overflow: hidden; }
+  #sidebar.collapsed { width: 38px; }
+  .sb-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); }
+  .sb-head h2 { margin: 0; font-size: 14px; }
+  .sb-toggle { cursor: pointer; color: var(--muted); font-size: 16px; background: none; border: none; }
+  .sb-tools { padding: 8px 14px; display: flex; gap: 6px; }
+  .sb-tools button { padding: 4px 10px; font-size: 12px; }
+  #historyList { flex: 1; overflow-y: auto; padding: 4px 8px 16px; }
+  .hist-item { padding: 9px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 4px; border: 1px solid transparent; font-size: 12px; position: relative; }
+  .hist-item:hover { background: var(--accent); }
+  .hist-item.active { background: #e6efff; border-color: var(--primary); }
+  .hist-item input[type=checkbox] { position: absolute; top: 10px; right: 8px; }
+  .hist-time { color: var(--muted); font-size: 11px; }
+  .hist-src { font-weight: 600; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 18px; }
+  .hist-sum { color: var(--muted); font-size: 11px; }
+  /* 主区 */
+  main { flex: 1; min-width: 0; }
+  header { position: sticky; top: 0; z-index: 10; background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 22px; box-shadow: 0 1px 8px rgba(0,0,0,.04); }
   h1 { margin: 0 0 10px; font-size: 18px; }
   .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  input[type=text] { flex: 1; min-width: 280px; padding: 9px 12px; border: 1px solid var(--border);
-                     border-radius: 8px; font-size: 13px; font-family: inherit; }
-  button { padding: 9px 16px; border: 1px solid var(--border); background: var(--card);
-           border-radius: 8px; cursor: pointer; font-size: 13px; font-family: inherit; transition: .15s; }
+  input[type=text] { padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; font-family: inherit; }
+  #path { flex: 1; min-width: 240px; }
+  .filter-bar { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .filter-bar input[type=date] { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
+  button { padding: 9px 16px; border: 1px solid var(--border); background: var(--card); border-radius: 8px; cursor: pointer; font-size: 13px; font-family: inherit; transition: .15s; }
   button:hover:not(:disabled) { background: var(--accent); border-color: var(--primary); }
   button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
-  button.primary:hover { background: #2b5bdd; }
+  button.danger { color: var(--danger); border-color: #f0c0c8; }
+  button.danger:hover:not(:disabled) { background: #fff0f2; }
   button:disabled { opacity: .4; cursor: not-allowed; }
   .status { margin-top: 8px; font-size: 13px; color: var(--muted); min-height: 18px; }
-  .status.err { color: var(--danger); }
-  .status.ok { color: var(--ok); }
-  .status.sel { color: var(--primary); font-weight: 600; }
-  main { padding: 20px 22px 80px; max-width: 1400px; margin: 0 auto; }
-  .order { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-           margin-bottom: 18px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.04); }
-  .order-head { display: flex; align-items: center; gap: 14px; padding: 14px 18px;
-                border-bottom: 1px solid var(--border); background: linear-gradient(90deg, var(--accent), transparent); }
+  .status.err { color: var(--danger); } .status.ok { color: var(--ok); } .status.sel { color: var(--primary); font-weight: 600; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .hint kbd { background: #eef0f4; border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; font-size: 11px; }
+  .content { padding: 20px 22px 80px; max-width: 1300px; }
+  .summary { font-size: 13px; color: var(--muted); margin-bottom: 14px; } .summary b { color: var(--danger); }
+  .order { background: var(--card); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 18px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.04); }
+  .order-head { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--border); background: linear-gradient(90deg, var(--accent), transparent); }
   .order-id { font-weight: 700; font-size: 15px; }
-  .order-title { color: var(--muted); font-size: 13px; flex: 1; }
+  .order-title { color: var(--text); font-size: 13px; flex: 1; cursor: text; padding: 2px 4px; border-radius: 4px; }
+  .order-title:hover { background: rgba(0,0,0,.04); }
+  .order-title[contenteditable=true] { outline: 2px solid var(--primary); background: #fff; }
   .order-amount { font-size: 20px; font-weight: 700; color: var(--danger); }
   .order-date { font-size: 12px; color: var(--muted); }
   .paste-btn { padding: 6px 12px; font-size: 12px; border-radius: 6px; }
   .paste-btn.active { background: var(--ok); color: #fff; border-color: var(--ok); animation: pulse 1.2s infinite; }
   @keyframes pulse { 0%,100%{ box-shadow: 0 0 0 0 rgba(22,160,108,.4); } 50%{ box-shadow: 0 0 0 6px rgba(22,160,108,0); } }
-  .receipts { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; padding: 16px; }
-  .receipt { position: relative; border: 2px solid var(--border); border-radius: 10px; overflow: hidden;
-             background: #fafbfd; cursor: pointer; transition: .12s; }
+  .receipts { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; padding: 16px; }
+  .receipt { position: relative; border: 2px solid var(--border); border-radius: 10px; overflow: hidden; background: #fafbfd; cursor: pointer; transition: .12s; }
   .receipt:hover { border-color: #b8c2d6; }
-  .receipt.selected { border-color: var(--sel); box-shadow: 0 0 0 2px rgba(59,111,238,.25); background: #eef3ff; }
-  .receipt img { width: 100%; height: 200px; object-fit: contain; background: #fff;
-                 border-bottom: 1px solid var(--border); cursor: zoom-in; display: block; }
-  .check { position: absolute; top: 8px; left: 8px; width: 24px; height: 24px; border-radius: 50%;
-           background: rgba(255,255,255,.9); border: 2px solid #bbb; display: flex; align-items: center;
-           justify-content: center; font-size: 14px; color: #fff; transition: .12s; }
-  .receipt.selected .check { background: var(--sel); border-color: var(--sel); }
+  .receipt.selected { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(59,111,238,.25); background: #eef3ff; }
+  .receipt img { width: 100%; height: 190px; object-fit: contain; background: #fff; border-bottom: 1px solid var(--border); cursor: zoom-in; display: block; }
+  .check { position: absolute; top: 8px; left: 8px; width: 24px; height: 24px; border-radius: 50%; background: rgba(255,255,255,.9); border: 2px solid #bbb; display: flex; align-items: center; justify-content: center; font-size: 14px; color: #fff; }
+  .receipt.selected .check { background: var(--primary); border-color: var(--primary); }
   .receipt .body { padding: 10px 12px; font-size: 12px; }
   .tag { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
-  .tag.发票 { background: #e6f4ff; color: #1f6feb; }
-  .tag.行程单 { background: #fff3e0; color: #c46a00; }
-  .tag.图片 { background: #f0f0f3; color: #555; }
-  .tag.扫描件 { background: #e9f5ee; color: var(--ok); }
+  .tag.发票 { background: #e6f4ff; color: #1f6feb; } .tag.行程单 { background: #fff3e0; color: #c46a00; }
+  .tag.图片 { background: #f0f0f3; color: #555; } .tag.扫描件 { background: #e9f5ee; color: var(--ok); }
   .src { color: var(--muted); font-size: 11px; margin-left: 6px; }
   .amt-row { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
   .amt-row label { color: var(--muted); font-size: 11px; }
-  .amt-row input { width: 90px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
-                   font-size: 14px; font-weight: 600; color: var(--danger); }
+  .amt-row input { width: 90px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; font-weight: 600; color: var(--danger); }
   .amt-row input.dirty { border-color: var(--danger); background: #fff5f5; }
-  .info { color: var(--muted); font-size: 11px; line-height: 1.6; word-break: break-all; }
-  .info b { color: var(--text); font-weight: 600; }
-  .empty { text-align: center; padding: 60px; color: var(--muted); }
-  #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; z-index: 100;
-              justify-content: center; align-items: center; cursor: zoom-out; }
+  .info { color: var(--muted); font-size: 11px; line-height: 1.6; word-break: break-all; } .info b { color: var(--text); }
+  .empty { text-align: center; padding: 60px; color: var(--muted); } .empty-sm { padding: 16px; color: var(--muted); font-size: 12px; text-align: center; }
+  #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; z-index: 100; justify-content: center; align-items: center; cursor: zoom-out; }
   #lightbox img { max-width: 92%; max-height: 92%; }
-  .summary { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
-  .summary b { color: var(--danger); }
   .download-link { color: var(--primary); text-decoration: underline; cursor: pointer; }
-  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
-  .hint kbd { background: #eef0f4; border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; font-size: 11px; }
 </style>
 </head>
 <body>
-<header>
-  <h1>📑 报销凭证归集</h1>
-  <div class="bar">
-    <input type="text" id="path" value="/Users/cgifm/Desktop/报销/合并.pdf" placeholder="输入 PDF 或文件夹路径">
-    <button onclick="scan()">🔍 识别</button>
-    <button onclick="regroup()">↻ 重新归类</button>
-    <button class="primary" onclick="exportPdf()">📄 导出 PDF</button>
-  </div>
-  <div class="status" id="status">填好路径点「识别」，或拖入文件/文件夹。</div>
-  <div class="hint">多选：点票据选中 · <kbd>Shift</kbd>+点 范围选 · <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>X</kbd> 剪切 · 再点目标订单「粘贴」</div>
-</header>
-<main>
-  <div class="summary" id="summary"></div>
-  <div id="orders"><div class="empty">尚未识别。点「识别」开始。</div></div>
-</main>
+<div id="app">
+  <aside id="sidebar">
+    <div class="sb-head"><h2>🗂 历史记录</h2><button class="sb-toggle" onclick="toggleSidebar()" title="折叠/展开">◀</button></div>
+    <div class="sb-tools">
+      <button class="danger" onclick="deleteHistory()" id="histDelBtn" disabled>删除选中</button>
+      <button onclick="loadHistory()">↻</button>
+    </div>
+    <div id="historyList"><div class="empty-sm">加载中…</div></div>
+  </aside>
+  <main>
+    <header>
+      <h1>📑 报销凭证归集</h1>
+      <div class="bar">
+        <input type="text" id="path" value="/Users/cgifm/Desktop/报销/合并.pdf" placeholder="输入 PDF 或文件夹路径">
+        <button onclick="scan()">🔍 识别</button>
+        <button onclick="regroup()">↻ 重新归类</button>
+        <button class="primary" onclick="exportPdf()">📄 导出 PDF</button>
+      </div>
+      <div class="filter-bar">
+        📅 发票时间范围：
+        <input type="date" id="dateFrom" onchange="render()"> ~ <input type="date" id="dateTo" onchange="render()">
+        <button onclick="clearFilter()" style="padding:4px 10px;font-size:12px">清空</button>
+        <span style="flex:1"></span>
+        <span class="hint">点选 · <kbd>Shift</kbd>+点 范围 · <kbd>⌘</kbd>+<kbd>A</kbd>全选 · <kbd>⌘</kbd>+<kbd>X</kbd>剪切 · <kbd>Del</kbd>删除 · <kbd>⌘</kbd>+<kbd>Z</kbd>撤销 · 双击标题重命名</span>
+      </div>
+      <div class="status" id="status">填好路径点「识别」，或拖入文件。</div>
+    </header>
+    <div class="content">
+      <div class="summary" id="summary"></div>
+      <div id="orders"><div class="empty">尚未识别。点「识别」开始，或从左侧历史加载。</div></div>
+    </div>
+  </main>
+</div>
 <div id="lightbox" onclick="this.style.display='none'"><img id="lbImg"></div>
 
 <script>
-let state = { receipts: [], orders: [] };
+let state = { receipts: [], orders: [], sid: "" };
 let edits = {};
-let selected = new Set();   // 选中的 receipt id
-let clipboard = [];          // 剪切的 receipt id
-let lastSelected = null;     // 上次选中（用于 Shift 范围）
+let selected = new Set();
+let clipboard = [];
+let lastSelected = null;
+let histSessions = [];
+let histSel = new Set();
+let undoStack = [];
 
 const $ = s => document.querySelector(s);
 const fmtAmt = a => (a === null || a === undefined) ? "—" : `¥${Number(a).toFixed(2)}`;
+function setStatus(msg, type) { const el = $("#status"); el.innerHTML = msg || ""; el.className = "status" + (type ? " " + type : ""); }
 
-function setStatus(msg, type) {
-  const el = $("#status");
-  el.innerHTML = msg || "";
-  el.className = "status" + (type ? " " + type : "");
+function allReceiptIds() { return state.orders.flatMap(o => o.receipts.map(r => r.id)); }
+
+// —— 历史 ——
+async function loadHistory() {
+  try {
+    const r = await fetch("/api/history"); const j = await r.json();
+    histSessions = j.sessions; state.sid = j.current || ""; renderHistory();
+  } catch (e) { $("#historyList").innerHTML = '<div class="empty-sm">加载失败</div>'; }
 }
-
-function allReceiptIds() {
-  return state.orders.flatMap(o => o.receipts.map(r => r.id));
+function renderHistory() {
+  if (!histSessions.length) { $("#historyList").innerHTML = '<div class="empty-sm">暂无历史</div>'; $("#histDelBtn").disabled = true; return; }
+  $("#histDelBtn").disabled = histSel.size === 0;
+  $("#historyList").innerHTML = histSessions.map(s => `
+    <div class="hist-item ${s.id === state.sid ? 'active' : ''}" onclick="loadSession('${s.id}')">
+      <input type="checkbox" onclick="event.stopPropagation()" onchange="toggleHistSel('${s.id}', this.checked)" ${histSel.has(s.id) ? 'checked' : ''}>
+      <div class="hist-time">${(s.time || '').slice(5, 16)}</div>
+      <div class="hist-src">${s.source_name || s.source}</div>
+      <div class="hist-sum">${(s.summary||{}).orders || 0}订单 · ${(s.summary||{}).receipts || 0}张 · ¥${(s.summary||{}).total || 0}</div>
+    </div>`).join("");
 }
+function toggleHistSel(sid, on) { on ? histSel.add(sid) : histSel.delete(sid); renderHistory(); }
+async function loadSession(sid) {
+  setStatus("📂 加载历史…");
+  const r = await fetch(`/api/history/load?sid=${sid}`); const j = await r.json();
+  if (j.error) return setStatus(j.error, "err");
+  state.orders = j.orders; state.sid = sid; state.receipts = j.orders.flatMap(o => o.receipts);
+  edits = {}; selected.clear(); clipboard = []; undoStack = [];
+  $("#path").value = j.source;
+  render(); renderHistory();
+  setStatus(`✅ 已加载历史（${j.orders.length} 订单）`, "ok");
+}
+async function deleteHistory() {
+  if (!histSel.size) return;
+  if (!confirm(`删除选中的 ${histSel.size} 条历史？`)) return;
+  const ids = [...histSel];
+  await fetch("/api/history/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
+  histSel.clear(); await loadHistory();
+  setStatus("✅ 已删除历史", "ok");
+}
+function toggleSidebar() { $("#sidebar").classList.toggle("collapsed"); }
 
+// —— 扫描/归类/导出 ——
 async function scan() {
   const path = $("#path").value.trim();
   if (!path) return setStatus("请填路径", "err");
-  setStatus("🔍 正在识别（截图/扫描件走 OCR，可能要十几秒）…");
-  edits = {}; selected.clear(); clipboard = [];
+  setStatus("🔍 正在识别（截图/扫描件走 OCR，可能十几秒）…");
+  edits = {}; selected.clear(); clipboard = []; undoStack = [];
   try {
     const r = await fetch("/api/scan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) });
     const j = await r.json();
     if (j.error) return setStatus(j.error, "err");
-    state.receipts = j.receipts;
-    state.orders = j.orders;
-    render();
-    setStatus(`✅ 识别完成：${j.receipts.length} 张票据，归为 ${j.orders.length} 个订单`, "ok");
+    state.receipts = j.receipts; state.orders = j.orders; state.sid = j.sid;
+    render(); loadHistory();
+    setStatus(`✅ 识别完成：${j.receipts.length} 张 → ${j.orders.length} 个订单`, "ok");
   } catch (e) { setStatus("识别失败：" + e, "err"); }
 }
-
 async function regroup() {
   const dirty = Object.keys(edits);
-  if (!dirty.length) return setStatus("没有改动，无需重新归类", "err");
-  setStatus("↻ 重新归类…");
-  try {
-    const r = await fetch("/api/regroup", { method: "POST", headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ receipts: dirty.map(id => ({ id, ...edits[id] })) }) });
-    const j = await r.json();
-    if (j.error) return setStatus(j.error, "err");
-    state.orders = j.orders; edits = {}; render();
-    setStatus("✅ 已按新金额重新归类", "ok");
-  } catch (e) { setStatus("归类失败：" + e, "err"); }
+  if (!dirty.length) return setStatus("没有改动", "err");
+  snapshot();
+  const r = await fetch("/api/regroup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ receipts: dirty.map(id => ({ id, ...edits[id] })) }) });
+  const j = await r.json();
+  if (j.error) return setStatus(j.error, "err");
+  state.orders = j.orders; edits = {}; render();
+  setStatus("✅ 已按新金额重新归类", "ok");
 }
-
 async function exportPdf() {
   if (!state.orders.length) return setStatus("请先识别", "err");
-  setStatus("📄 正在导出 PDF…");
-  try {
-    const r = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    const j = await r.json();
-    if (j.error) return setStatus(j.error, "err");
-    setStatus(`✅ 已导出：${j.pdf} (${j.size_kb} KB) → `, "ok");
-    $("#status").innerHTML += `<span class="download-link" onclick="location.href='/api/download'">点击下载</span>`;
-  } catch (e) { setStatus("导出失败：" + e, "err"); }
+  setStatus("📄 导出中…");
+  const r = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const j = await r.json();
+  if (j.error) return setStatus(j.error, "err");
+  setStatus(`✅ 已导出：${j.pdf} (${j.size_kb} KB) → `, "ok");
+  $("#status").innerHTML += `<span class="download-link" onclick="location.href='/api/download'">下载</span>`;
 }
 
+// —— 选择/剪切/粘贴/删除/撤销 ——
 function toggleSelect(rId, ev) {
   if (ev.shiftKey && lastSelected) {
-    const all = allReceiptIds();
-    const i1 = all.indexOf(lastSelected), i2 = all.indexOf(rId);
-    if (i1 >= 0 && i2 >= 0) {
-      const [a, b] = [Math.min(i1, i2), Math.max(i1, i2)];
-      for (let i = a; i <= b; i++) selected.add(all[i]);
-    }
+    const all = allReceiptIds(); const i1 = all.indexOf(lastSelected), i2 = all.indexOf(rId);
+    if (i1 >= 0 && i2 >= 0) { const [a, b] = [Math.min(i1, i2), Math.max(i1, i2)]; for (let i = a; i <= b; i++) selected.add(all[i]); }
   } else {
-    if (selected.has(rId)) selected.delete(rId); else selected.add(rId);
+    selected.has(rId) ? selected.delete(rId) : selected.add(rId);
     lastSelected = rId;
   }
-  refreshSelStatus();
-  render();
+  refreshSelStatus(); render();
 }
-
 function refreshSelStatus() {
-  if (clipboard.length) {
-    setStatus(`✂️ 剪贴板有 <b>${clipboard.length}</b> 张 → 点目标订单的「粘贴」按钮放入`, "sel");
-  } else if (selected.size) {
-    setStatus(`已选 <b>${selected.size}</b> 张 · 按 <kbd>⌘/Ctrl+X</kbd> 剪切`, "sel");
-  }
+  if (clipboard.length) setStatus(`✂️ 剪贴板 <b>${clipboard.length}</b> 张 → 点目标订单「粘贴」`, "sel");
+  else if (selected.size) setStatus(`已选 <b>${selected.size}</b> 张 · <kbd>⌘X</kbd>剪切 <kbd>Del</kbd>删除`, "sel");
 }
-
-function cut() {
-  if (!selected.size) return;
-  clipboard = [...selected];
-  selected.clear();
-  refreshSelStatus();
-  render();
-}
-
+function selectAll() { const ids = visibleReceiptIds(); if (ids.every(id => selected.has(id))) ids.forEach(id => selected.delete(id)); else ids.forEach(id => selected.add(id)); refreshSelStatus(); render(); }
+function visibleReceiptIds() { return state.orders.filter(orderInDate).flatMap(o => o.receipts.map(r => r.id)); }
+function cut() { if (!selected.size) return; clipboard = [...selected]; selected.clear(); refreshSelStatus(); render(); }
 async function paste(orderId) {
   if (!clipboard.length) return;
   setStatus("✂️ 移动中…");
-  try {
-    const r = await fetch("/api/move", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ receipt_ids: clipboard, target_order: orderId }) });
-    const j = await r.json();
-    if (j.error) return setStatus(j.error, "err");
-    state.orders = j.orders;
-    clipboard = [];
-    setStatus(`✅ 已移动 ${j.moved} 张到目标订单`, "ok");
-    render();
-  } catch (e) { setStatus("移动失败：" + e, "err"); }
+  const r = await fetch("/api/move", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ receipt_ids: clipboard, target_order: orderId }) });
+  const j = await r.json();
+  if (j.error) return setStatus(j.error, "err");
+  state.orders = j.orders; clipboard = []; render();
+  setStatus(`✅ 已移动 ${j.moved} 张`, "ok");
 }
+async function deleteSelected() {
+  if (!selected.size) return;
+  if (!confirm(`删除选中的 ${selected.size} 张票据？`)) return;
+  snapshot();
+  const r = await fetch("/api/delete_receipts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [...selected] }) });
+  const j = await r.json();
+  if (j.error) return setStatus(j.error, "err");
+  state.orders = j.orders; selected.clear(); render();
+  setStatus("✅ 已删除", "ok");
+}
+function snapshot() { undoStack.push(JSON.stringify(state.orders)); if (undoStack.length > 40) undoStack.shift(); }
+async function undo() {
+  if (!undoStack.length) return setStatus("没有可撤销的操作", "err");
+  const prev = JSON.parse(undoStack.pop());
+  state.orders = prev; state.receipts = prev.flatMap(o => o.receipts);
+  await fetch("/api/replace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orders: prev }) });
+  render();
+  setStatus("↩️ 已撤销", "ok");
+}
+
+// —— 重命名 ——
+function renameOrder(id, ev) {
+  const el = ev.currentTarget; const old = el.textContent;
+  el.contentEditable = true; el.focus(); document.execCommand("selectAll", false, null);
+  el.onkeydown = e => {
+    if (e.key === "Enter") { e.preventDefault(); el.blur(); }
+    if (e.key === "Escape") { el.textContent = old; el.blur(); }
+  };
+  el.onblur = async () => {
+    el.contentEditable = false; const nw = el.textContent.trim();
+    if (nw && nw !== old) {
+      const o = state.orders.find(x => x.id === id); if (o) o.title = nw;
+      await fetch("/api/rename", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ order_id: id, title: nw }) });
+      setStatus(`✅ 已重命名`, "ok");
+    } else el.textContent = old;
+  };
+}
+
+// —— 筛选 ——
+function orderInDate(o) {
+  const from = $("#dateFrom").value, to = $("#dateTo").value;
+  if (!from && !to) return true;
+  const d = (o.date || "").slice(0, 10).replace(/-/g, "");
+  if (!d) return false;
+  if (from && d < from.replace(/-/g, "")) return false;
+  if (to && d > to.replace(/-/g, "")) return false;
+  return true;
+}
+function clearFilter() { $("#dateFrom").value = ""; $("#dateTo").value = ""; render(); }
 
 function onAmtInput(id, val) { edits[id] = edits[id] || {}; edits[id].amount = val; }
 
+// —— 渲染 ——
 function render() {
-  const total = state.orders.reduce((s, o) => s + (o.amount || 0), 0);
-  $("#summary").innerHTML = `共 <b>${state.orders.length}</b> 个订单 · <b>${state.receipts.length}</b> 张凭证 · 合计 <b>${fmtAmt(total)}</b>`;
-  if (!state.orders.length) { $("#orders").innerHTML = '<div class="empty">没有识别到票据</div>'; return; }
+  const shown = state.orders.filter(orderInDate);
+  const total = shown.reduce((s, o) => s + (o.amount || 0), 0);
+  const allTotal = state.orders.reduce((s, o) => s + (o.amount || 0), 0);
+  $("#summary").innerHTML = `显示 <b>${shown.length}</b>/${state.orders.length} 个订单 · <b>${shown.reduce((s,o)=>s+o.receipts.length,0)}</b> 张 · 合计 <b>${fmtAmt(total)}</b>` + (shown.length < state.orders.length ? `（全部 ${fmtAmt(allTotal)}）` : "");
+  if (!shown.length) { $("#orders").innerHTML = `<div class="empty">${state.orders.length ? '当前时间范围无订单' : '尚未识别'}</div>`; return; }
   const hasClip = clipboard.length > 0;
-  $("#orders").innerHTML = state.orders.map(o => `
+  $("#orders").innerHTML = shown.map(o => `
     <section class="order">
       <div class="order-head">
         <span class="order-id">${o.id}</span>
-        <span class="order-title">${o.title || ""}</span>
+        <span class="order-title" ondblclick="renameOrder('${o.id}', event)">${o.title || "(双击重命名)"}</span>
         <span class="order-date">${o.date || ""}</span>
         <span class="order-amount">${fmtAmt(o.amount)}</span>
-        <button class="paste-btn ${hasClip ? 'active' : ''}" ${hasClip ? '' : 'disabled'}
-                onclick="paste('${o.id}')">📋 粘贴${hasClip ? '(' + clipboard.length + ')' : ''}</button>
+        <button class="paste-btn ${hasClip ? 'active' : ''}" ${hasClip ? '' : 'disabled'} onclick="paste('${o.id}')">📋${hasClip ? '(' + clipboard.length + ')' : ''}</button>
       </div>
       <div class="receipts">${o.receipts.map(r => receiptHtml(r)).join("")}</div>
     </section>`).join("");
 }
-
 function receiptHtml(r) {
   const img = r.image_path ? `/api/image?path=${encodeURIComponent(r.image_path)}` : "";
   const isSel = selected.has(r.id) ? "selected" : "";
   const dirty = edits[r.id] && edits[r.id].amount !== undefined && edits[r.id].amount != r.amount ? "dirty" : "";
   return `<div class="receipt ${isSel}" onclick="toggleSelect('${r.id}', event)">
     <div class="check">${isSel ? "✓" : ""}</div>
-    ${img ? `<img src="${img}" onclick="lightbox('${img}', event)">` : ""}
+    ${img ? `<img src="${img}" onclick="lightbox('${img}', event)" onerror="this.style.display='none'">` : ""}
     <div class="body">
       <span class="tag ${r.kind}">${r.kind}</span><span class="src">${r.source_file}${r.source_page ? " p" + r.source_page : ""}</span>
-      <div class="amt-row"><label>金额</label>
-        <input type="text" value="${r.amount ?? ""}" class="${dirty}" onchange="onAmtInput('${r.id}', this.value)">
-      </div>
+      <div class="amt-row"><label>金额</label><input type="text" value="${r.amount ?? ""}" class="${dirty}" onchange="onAmtInput('${r.id}', this.value)"></div>
       <div class="info">
-        ${r.title ? `<div><b>标题：</b>${r.title}</div>` : ""}
         ${r.date ? `<div><b>日期：</b>${r.date}</div>` : ""}
         ${r.invoice_no ? `<div><b>发票号：</b>${r.invoice_no}</div>` : ""}
         ${r.description ? `<div><b>说明：</b>${r.description}</div>` : ""}
-        ${r.method ? `<div><b>提取：</b>${r.method}</div>` : ""}
       </div>
-    </div>
-  </div>`;
+    </div></div>`;
 }
+function lightbox(url, ev) { ev.stopPropagation(); $("#lbImg").src = url; $("#lightbox").style.display = "flex"; }
 
-function lightbox(url, ev) {
-  ev.stopPropagation();
-  $("#lbImg").src = url;
-  $("#lightbox").style.display = "flex";
-}
-
-// 键盘快捷键
+// —— 快捷键 ——
 document.addEventListener("keydown", e => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "x" && selected.size) {
-    e.preventDefault(); cut();
-  }
-  if (e.key === "Escape") { selected.clear(); clipboard = []; $("#status").textContent = ""; render(); }
+  const tag = (e.target.tagName || "").toUpperCase();
+  const editing = tag === "INPUT" || tag === "TEXTAREA" || e.target.isContentEditable;
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === "a" && !editing) { e.preventDefault(); selectAll(); }
+  else if (mod && e.key.toLowerCase() === "x" && !editing && selected.size) { e.preventDefault(); cut(); }
+  else if (mod && e.key.toLowerCase() === "z" && !editing) { e.preventDefault(); undo(); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && !editing && selected.size) { e.preventDefault(); deleteSelected(); }
+  else if (e.key === "Escape" && !editing) { selected.clear(); clipboard = []; $("#status").textContent = ""; render(); }
 });
 
 // 拖拽路径
 document.addEventListener("dragover", e => e.preventDefault());
 document.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) { $("#path").value = f.path; scan(); } });
 $("#path").addEventListener("keydown", e => { if (e.key === "Enter") scan(); });
+
+loadHistory();
 </script>
 </body>
 </html>

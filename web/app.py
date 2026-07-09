@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Flask 后端：扫描 → 归类 → 导出报销 PDF。单用户桌面应用。"""
+"""Flask 后端：扫描 → 归类 → 导出报销 PDF。带历史记录持久化。"""
 import os
 import sys
+import json
+import time
 import uuid
-import tempfile
 
 from flask import Flask, request, jsonify, send_file, render_template
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core import scan_path, classify, export_pdf
-from core.models import Receipt
+from core.models import Receipt, Order
+from core.classifier import _date_key
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 app.config["JSON_AS_ASCII"] = False
 
-STATE = {"receipts": [], "orders": [], "source": "", "last_pdf": ""}
+DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+os.makedirs(DATA_DIR, exist_ok=True)
+HISTORY_FILE = os.path.join(DATA_DIR, "history.json")
+
+STATE = {"receipts": [], "orders": [], "source": "", "last_pdf": "", "sid": ""}
 
 
 def receipt_dict(r: Receipt) -> dict:
@@ -31,6 +37,28 @@ def order_dict(o) -> dict:
     return {
         "id": o.id, "title": o.title, "amount": o.amount, "date": o.date,
         "receipts": [receipt_dict(r) for r in o.receipts],
+    }
+
+
+def _load_history() -> list:
+    if os.path.exists(HISTORY_FILE):
+        try:
+            return json.load(open(HISTORY_FILE, encoding="utf-8")).get("sessions", [])
+        except Exception:
+            return []
+    return []
+
+
+def _save_history(sessions: list):
+    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+        json.dump({"sessions": sessions}, f, ensure_ascii=False, indent=2)
+
+
+def _summary(orders) -> dict:
+    return {
+        "orders": len(orders),
+        "receipts": sum(len(o.receipts) for o in orders),
+        "total": round(sum(o.amount or 0 for o in orders), 2),
     }
 
 
@@ -51,16 +79,71 @@ def api_scan():
     STATE["receipts"] = receipts
     STATE["source"] = path
     STATE["orders"] = classify(receipts)
-    return jsonify({
+    # 存历史
+    sid = uuid.uuid4().hex[:8]
+    STATE["sid"] = sid
+    session = {
+        "id": sid,
+        "time": time.strftime("%Y-%m-%d %H:%M:%S"),
         "source": path,
+        "source_name": os.path.basename(path),
+        "summary": _summary(STATE["orders"]),
+        "orders": [order_dict(o) for o in STATE["orders"]],
+    }
+    sessions = _load_history()
+    sessions.insert(0, session)
+    _save_history(sessions[:100])
+    return jsonify({
+        "source": path, "sid": sid,
         "receipts": [receipt_dict(r) for r in receipts],
         "orders": [order_dict(o) for o in STATE["orders"]],
     })
 
 
+@app.route("/api/history")
+def api_history_list():
+    sessions = [{"id": s["id"], "time": s["time"], "source_name": s.get("source_name", ""),
+                 "source": s.get("source", ""), "summary": s.get("summary", {})}
+                for s in _load_history()]
+    return jsonify({"sessions": sessions, "current": STATE.get("sid", "")})
+
+
+@app.route("/api/history/load")
+def api_history_load():
+    sid = request.args.get("sid", "")
+    s = next((x for x in _load_history() if x["id"] == sid), None)
+    if not s:
+        return jsonify({"error": "历史不存在"}), 404
+    orders = []
+    for od in s.get("orders", []):
+        o = Order(id=od["id"], title=od.get("title", ""), amount=od.get("amount", 0), date=od.get("date", ""))
+        for rd in od.get("receipts", []):
+            o.receipts.append(Receipt(
+                id=rd["id"], kind=rd.get("kind", ""), amount=rd.get("amount"),
+                date=rd.get("date", ""), invoice_no=rd.get("invoice_no", ""),
+                title=rd.get("title", ""), description=rd.get("description", ""),
+                source_file=rd.get("source_file", ""), source_page=rd.get("source_page", 0),
+                method=rd.get("method", ""), note=rd.get("note", ""),
+                image_path=rd.get("image_path", ""), raw_text=rd.get("raw_text", "")))
+        orders.append(o)
+    STATE["orders"] = orders
+    STATE["receipts"] = [r for o in orders for r in o.receipts]
+    STATE["source"] = s.get("source", "")
+    STATE["sid"] = sid
+    return jsonify({"sid": sid, "source": s.get("source", ""),
+                    "orders": [order_dict(o) for o in orders]})
+
+
+@app.route("/api/history/delete", methods=["POST"])
+def api_history_delete():
+    ids = set((request.json or {}).get("ids", []))
+    sessions = [s for s in _load_history() if s["id"] not in ids]
+    _save_history(sessions)
+    return jsonify({"ok": True, "left": len(sessions)})
+
+
 @app.route("/api/regroup", methods=["POST"])
 def api_regroup():
-    """前端改了票据金额/发票号后，从 STATE 取完整票据，应用改动，重新归类。"""
     edits = {r["id"]: r for r in (request.json or {}).get("receipts", [])}
     for r in STATE["receipts"]:
         e = edits.get(r.id)
@@ -81,12 +164,11 @@ def api_regroup():
 
 @app.route("/api/move", methods=["POST"])
 def api_move():
-    """把指定票据从原订单移动到目标订单；删空订单；refresh + 重新编号。"""
     data = request.json or {}
     ids = set(data.get("receipt_ids", []))
     target = data.get("target_order", "")
     if not ids or not target:
-        return jsonify({"error": "缺少 receipt_ids 或 target_order"}), 400
+        return jsonify({"error": "缺少参数"}), 400
     moved = []
     for o in STATE["orders"]:
         keep, cur = [], []
@@ -100,7 +182,6 @@ def api_move():
         if o.id == target:
             o.receipts.extend(moved)
             break
-    from core.classifier import _date_key
     STATE["orders"] = [o for o in STATE["orders"] if o.receipts]
     for o in STATE["orders"]:
         o.refresh()
@@ -108,17 +189,60 @@ def api_move():
     for i, o in enumerate(STATE["orders"], 1):
         o.id = f"订单{i}"
     STATE["receipts"] = [r for o in STATE["orders"] for r in o.receipts]
-    return jsonify({"orders": [order_dict(o) for o in STATE["orders"]],
-                    "moved": len(moved)})
+    return jsonify({"orders": [order_dict(o) for o in STATE["orders"]], "moved": len(moved)})
+
+
+@app.route("/api/rename", methods=["POST"])
+def api_rename():
+    data = request.json or {}
+    oid, title = data.get("order_id"), data.get("title", "")
+    for o in STATE["orders"]:
+        if o.id == oid:
+            o.title = title
+            return jsonify({"ok": True})
+    return jsonify({"error": "订单不存在"}), 404
+
+
+@app.route("/api/delete_receipts", methods=["POST"])
+def api_delete_receipts():
+    ids = set((request.json or {}).get("ids", []))
+    for o in STATE["orders"]:
+        o.receipts = [r for r in o.receipts if r.id not in ids]
+    STATE["orders"] = [o for o in STATE["orders"] if o.receipts]
+    STATE["orders"].sort(key=lambda o: (_date_key(o.date), -o.amount))
+    for i, o in enumerate(STATE["orders"], 1):
+        o.id = f"订单{i}"
+    STATE["receipts"] = [r for o in STATE["orders"] for r in o.receipts]
+    return jsonify({"orders": [order_dict(o) for o in STATE["orders"]]})
+
+
+@app.route("/api/replace", methods=["POST"])
+def api_replace():
+    """前端用完整 orders 覆盖后端 STATE（撤销/恢复用）。"""
+    data = request.json or {}
+    orders = []
+    for od in data.get("orders", []):
+        o = Order(id=od["id"], title=od.get("title", ""), amount=od.get("amount", 0), date=od.get("date", ""))
+        for rd in od.get("receipts", []):
+            o.receipts.append(Receipt(
+                id=rd["id"], kind=rd.get("kind", ""), amount=rd.get("amount"),
+                date=rd.get("date", ""), invoice_no=rd.get("invoice_no", ""),
+                title=rd.get("title", ""), description=rd.get("description", ""),
+                source_file=rd.get("source_file", ""), source_page=rd.get("source_page", 0),
+                method=rd.get("method", ""), note=rd.get("note", ""),
+                image_path=rd.get("image_path", ""), raw_text=rd.get("raw_text", "")))
+        orders.append(o)
+    STATE["orders"] = orders
+    STATE["receipts"] = [r for o in orders for r in o.receipts]
+    return jsonify({"ok": True})
 
 
 @app.route("/api/export", methods=["POST"])
 def api_export():
     orders = STATE.get("orders", [])
     if not orders:
-        return jsonify({"error": "没有可导出的订单，请先识别"}), 400
-    out_dir = os.path.join(os.path.expanduser("~/Desktop"))
-    out = os.path.join(out_dir, f"报销汇总_{uuid.uuid4().hex[:6]}.pdf")
+        return jsonify({"error": "没有可导出的订单"}), 400
+    out = os.path.join(os.path.expanduser("~/Desktop"), f"报销汇总_{uuid.uuid4().hex[:6]}.pdf")
     try:
         export_pdf(orders, out)
     except Exception as e:
@@ -138,14 +262,12 @@ def api_download():
 @app.route("/api/image")
 def api_image():
     p = request.args.get("path", "")
-    # 本地单用户应用，只要是已存在的本地文件就返回（渲染图在 /var/folders 或 /tmp）
     if p and os.path.isfile(p):
         return send_file(p)
     return ("", 404)
 
 
 def _free_port(start=8766):
-    """从 start 开始找一个空闲端口。"""
     import socket
     for p in range(start, start + 40):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
