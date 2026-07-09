@@ -315,6 +315,21 @@ function renameOrder(id, ev) {
   };
 }
 
+function editOrderAmount(id, ev) {
+  const el = ev.currentTarget; const o = state.orders.find(x => x.id === id); if (!o) return;
+  el.contentEditable = true; el.focus(); document.execCommand('selectAll', false, null);
+  el.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); el.blur(); } if (e.key === 'Escape') { el.textContent = fmtAmt(o.amount); el.blur(); } };
+  el.onblur = async () => {
+    el.contentEditable = false;
+    const v = parseFloat(el.textContent.replace(/[^\d.]/g, ''));
+    if (!isNaN(v) && v !== o.amount) { o.amount = v; await syncOrders(); setStatus('✅ 订单金额已改', 'ok'); }
+    render();
+  };
+}
+async function syncOrders() {
+  await fetch('/api/replace', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orders: state.orders }) });
+}
+
 // —— 筛选 ——
 function orderInDate(o) {
   const from = $("#dateFrom").value, to = $("#dateTo").value;
@@ -343,7 +358,7 @@ function render() {
         <span class="order-id">${o.id}</span>
         <span class="order-title" ondblclick="renameOrder('${o.id}', event)">${o.title || "(双击重命名)"}</span>
         <span class="order-date">${o.date || ""}</span>
-        <span class="order-amount">${fmtAmt(o.amount)}</span>
+        <span class="order-amount" ondblclick="editOrderAmount('${o.id}', event)" title="双击修改金额" style="cursor:text">${fmtAmt(o.amount)}</span>
         <button class="paste-btn ${hasClip ? 'active' : ''}" ${hasClip ? '' : 'disabled'} onclick="paste('${o.id}')">📋${hasClip ? '(' + clipboard.length + ')' : ''}</button>
       </div>
       <div class="receipts">${o.receipts.map(r => receiptHtml(r)).join("")}</div>
