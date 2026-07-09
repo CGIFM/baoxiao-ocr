@@ -14,7 +14,11 @@
   #app { display: flex; min-height: 100vh; }
   /* 左侧历史栏 */
   #sidebar { width: 248px; flex-shrink: 0; background: #fff; border-right: 1px solid var(--border); display: flex; flex-direction: column; transition: width .2s; overflow: hidden; }
-  #sidebar.collapsed { width: 38px; }
+  #sidebar.collapsed { width: 44px; }
+  #sidebar.collapsed .sb-head { justify-content: center; padding: 14px 0; }
+  #sidebar.collapsed .sb-head h2,
+  #sidebar.collapsed .sb-tools,
+  #sidebar.collapsed #historyList { display: none; }
   .sb-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); }
   .sb-head h2 { margin: 0; font-size: 14px; }
   .sb-toggle { cursor: pointer; color: var(--muted); font-size: 16px; background: none; border: none; }
@@ -172,7 +176,11 @@ async function deleteHistory() {
   histSel.clear(); await loadHistory();
   setStatus("✅ 已删除历史", "ok");
 }
-function toggleSidebar() { $("#sidebar").classList.toggle("collapsed"); }
+function toggleSidebar() {
+  const sb = $("#sidebar");
+  sb.classList.toggle("collapsed");
+  $(".sb-toggle").textContent = sb.classList.contains("collapsed") ? "▶" : "◀";
+}
 
 // —— 扫描/归类/导出 ——
 async function scan() {
