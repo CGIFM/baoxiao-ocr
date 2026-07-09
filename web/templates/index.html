@@ -127,6 +127,8 @@
         <button onclick="scan()">🔍 识别</button>
         <button onclick="regroup()">↻ 重新归类</button>
         <button class="primary" onclick="exportPdf()">📄 导出 PDF</button>
+        <button onclick="openFolder()">📂 打开文件夹</button>
+        <span style="font-size:12px;color:var(--muted)">保存到 <span id="saveDir" style="color:var(--primary);cursor:pointer;text-decoration:underline" onclick="pickFolder()" title="点击选择文件夹">~/Downloads</span></span>
       </div>
       <div class="filter-bar">
         📅 发票时间范围：
@@ -307,9 +309,22 @@ async function exportPdf() {
   const r = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   const j = await r.json();
   if (j.error) return setStatus(j.error, "err");
-  setStatus(`✅ 已导出：${j.pdf} (${j.size_kb} KB) → `, "ok");
-  $("#status").innerHTML += `<span class="download-link" onclick="location.href='/api/download'">下载</span>`;
+  setStatus(`✅ 已导出到 ${j.folder}（${j.size_kb} KB），已用默认程序打开 PDF，访达已定位文件夹`, "ok");
+  showToast("已导出并打开");
 }
+async function pickFolder() {
+  setStatus("请选择文件夹…");
+  const r = await fetch("/api/pick_folder", { method: "POST" });
+  const j = await r.json();
+  if (j.folder) { $("#saveDir").textContent = j.folder; setStatus("✅ 保存位置：" + j.folder, "ok"); showToast("保存位置已更新"); }
+  else if (j.error) setStatus(j.error, "err");
+}
+async function openFolder() {
+  const r = await fetch("/api/open_folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const j = await r.json();
+  if (j.error) setStatus(j.error, "err");
+}
+async function loadSaveDir() { try { const j = await (await fetch("/api/save_dir")).json(); $("#saveDir").textContent = j.folder; } catch (e) {} }
 
 // —— 选择/剪切/粘贴/删除/撤销 ——
 function toggleSelect(rId, ev) {
@@ -513,6 +528,7 @@ document.querySelector(".content").addEventListener("click", e => {
 });
 
 loadHistory();
+loadSaveDir();
 </script>
 </body>
 </html>

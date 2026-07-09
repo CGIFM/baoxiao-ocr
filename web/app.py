@@ -21,7 +21,8 @@ DATA_DIR = os.path.join(os.path.expanduser("~"), ".baoxiao-ocr")
 os.makedirs(DATA_DIR, exist_ok=True)
 HISTORY_FILE = os.path.join(DATA_DIR, "history.json")
 
-STATE = {"receipts": [], "orders": [], "source": "", "last_pdf": "", "sid": ""}
+STATE = {"receipts": [], "orders": [], "source": "", "last_pdf": "", "sid": "",
+         "save_dir": os.path.expanduser("~/Downloads")}
 
 
 def receipt_dict(r: Receipt) -> dict:
@@ -296,16 +297,52 @@ def api_replace():
 
 @app.route("/api/export", methods=["POST"])
 def api_export():
+    import subprocess
     orders = STATE.get("orders", [])
     if not orders:
         return jsonify({"error": "没有可导出的订单"}), 400
-    out = os.path.join(os.path.expanduser("~/Desktop"), f"报销汇总_{uuid.uuid4().hex[:6]}.pdf")
+    save_dir = os.path.expanduser(STATE.get("save_dir", "~/Downloads"))
+    os.makedirs(save_dir, exist_ok=True)
+    out = os.path.join(save_dir, f"报销汇总_{uuid.uuid4().hex[:6]}.pdf")
     try:
         export_pdf(orders, out)
     except Exception as e:
         return jsonify({"error": f"导出失败：{e}"}), 500
     STATE["last_pdf"] = out
-    return jsonify({"ok": True, "pdf": out, "size_kb": os.path.getsize(out) // 1024})
+    subprocess.Popen(["open", out])        # 默认 PDF 软件打开
+    subprocess.Popen(["open", save_dir])   # 访达打开保存文件夹
+    return jsonify({"ok": True, "pdf": out, "folder": save_dir, "size_kb": os.path.getsize(out) // 1024})
+
+
+@app.route("/api/pick_folder", methods=["POST"])
+def api_pick_folder():
+    """macOS 原生目录选择器（osascript）。"""
+    import subprocess
+    try:
+        r = subprocess.run(["osascript", "-e", "POSIX path of (choose folder)"],
+                           capture_output=True, text=True, timeout=120)
+        folder = r.stdout.strip()
+        if folder:
+            STATE["save_dir"] = folder
+            return jsonify({"folder": folder})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    return jsonify({"error": "未选择"}), 400
+
+
+@app.route("/api/save_dir")
+def api_save_dir():
+    return jsonify({"folder": STATE.get("save_dir", os.path.expanduser("~/Downloads"))})
+
+
+@app.route("/api/open_folder", methods=["POST"])
+def api_open_folder():
+    import subprocess
+    folder = os.path.expanduser((request.json or {}).get("folder") or STATE.get("save_dir", "~/Downloads"))
+    if os.path.isdir(folder):
+        subprocess.Popen(["open", folder])
+        return jsonify({"ok": True, "folder": folder})
+    return jsonify({"error": "文件夹不存在"}), 404
 
 
 @app.route("/api/download")
