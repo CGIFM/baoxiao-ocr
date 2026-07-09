@@ -359,7 +359,7 @@ function receiptHtml(r) {
     ${img ? `<img src="${img}" onclick="lightbox('${img}', event)" onerror="this.style.display='none'">` : ""}
     <div class="body">
       <span class="tag ${r.kind}">${r.kind}</span><span class="src">${r.source_file}${r.source_page ? " p" + r.source_page : ""}</span>
-      <div class="amt-row"><label>金额</label><input type="text" value="${r.amount ?? ""}" class="${dirty}" onchange="onAmtInput('${r.id}', this.value)"></div>
+      <div class="amt-row" onclick="event.stopPropagation()"><label>金额</label><input type="text" value="${r.amount ?? ""}" class="${dirty}" onclick="event.stopPropagation()" onchange="onAmtInput('${r.id}', this.value)"></div>
       <div class="info">
         ${r.date ? `<div><b>日期：</b>${r.date}</div>` : ""}
         ${r.invoice_no ? `<div><b>发票号：</b>${r.invoice_no}</div>` : ""}
