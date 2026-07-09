@@ -20,9 +20,29 @@ app.config["JSON_AS_ASCII"] = False
 DATA_DIR = os.path.join(os.path.expanduser("~"), ".baoxiao-ocr")
 os.makedirs(DATA_DIR, exist_ok=True)
 HISTORY_FILE = os.path.join(DATA_DIR, "history.json")
+CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
 
+
+def _load_config():
+    if os.path.exists(CONFIG_FILE):
+        try:
+            return json.load(open(CONFIG_FILE, encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
+def _save_config(cfg):
+    try:
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+_cfg = _load_config()
 STATE = {"receipts": [], "orders": [], "source": "", "last_pdf": "", "sid": "",
-         "save_dir": os.path.expanduser("~/Downloads")}
+         "save_dir": _cfg.get("save_dir") or os.path.expanduser("~/Downloads")}
 
 
 def receipt_dict(r: Receipt) -> dict:
@@ -324,6 +344,7 @@ def api_pick_folder():
         folder = r.stdout.strip()
         if folder:
             STATE["save_dir"] = folder
+            cfg = _load_config(); cfg["save_dir"] = folder; _save_config(cfg)
             return jsonify({"folder": folder})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
