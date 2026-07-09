@@ -102,7 +102,9 @@
     <header>
       <h1>📑 报销凭证归集</h1>
       <div class="bar">
+        <input type="file" id="filePicker" multiple accept=".pdf,.png,.jpg,.jpeg,.bmp,.webp,.tif,.tiff" style="display:none" onchange="pickFiles(this)">
         <input type="text" id="path" value="/Users/cgifm/Desktop/报销/合并.pdf" placeholder="输入 PDF 或文件夹路径">
+        <button onclick="$('#filePicker').click()">📁 选择文件</button>
         <button onclick="scan()">🔍 识别</button>
         <button onclick="regroup()">↻ 重新归类</button>
         <button class="primary" onclick="exportPdf()">📄 导出 PDF</button>
@@ -184,6 +186,22 @@ function toggleSidebar() {
 }
 
 // —— 扫描/归类/导出 ——
+async function pickFiles(input) {
+  const paths = [...input.files].map(f => f.path).filter(Boolean);
+  if (!paths.length) { setStatus("⚠️ 浏览器安全限制拿不到路径，请在 .app 里用文件选择器", "err"); input.value = ""; return; }
+  setStatus("🔍 正在识别 " + paths.length + " 个文件…");
+  edits = {}; selected.clear(); clipboard = []; undoStack = [];
+  try {
+    const r = await fetch("/api/scan_files", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paths }) });
+    const j = await r.json();
+    if (j.error) return setStatus(j.error, "err");
+    state.receipts = j.receipts; state.orders = j.orders; state.sid = j.sid;
+    render(); loadHistory();
+    setStatus(`✅ ${paths.length} 个文件 → ${j.receipts.length} 张票据，${j.orders.length} 个订单`, "ok");
+  } catch (e) { setStatus("识别失败：" + e, "err"); }
+  input.value = "";
+}
+
 async function scan() {
   const path = $("#path").value.trim();
   if (!path) return setStatus("请填路径", "err");

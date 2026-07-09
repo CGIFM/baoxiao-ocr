@@ -17,7 +17,7 @@ from core.classifier import _date_key
 app = Flask(__name__, template_folder="templates", static_folder="static")
 app.config["JSON_AS_ASCII"] = False
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+DATA_DIR = os.path.join(os.path.expanduser("~"), ".baoxiao-ocr")
 os.makedirs(DATA_DIR, exist_ok=True)
 HISTORY_FILE = os.path.join(DATA_DIR, "history.json")
 
@@ -98,6 +98,40 @@ def api_scan():
         "receipts": [receipt_dict(r) for r in receipts],
         "orders": [order_dict(o) for o in STATE["orders"]],
     })
+
+
+@app.route("/api/scan_files", methods=["POST"])
+def api_scan_files():
+    """多文件识别（Mac 文件选择器选的多个文件，各种格式混选）。"""
+    paths = [os.path.expanduser(p) for p in (request.json or {}).get("paths", []) if p]
+    paths = [p for p in paths if os.path.exists(p)]
+    if not paths:
+        return jsonify({"error": "未选择有效文件"}), 400
+    receipts = []
+    for p in paths:
+        try:
+            receipts.extend(scan_path(p, progress=lambda m: None))
+        except Exception:
+            pass
+    STATE["receipts"] = receipts
+    STATE["source"] = paths[0] if len(paths) == 1 else f"{len(paths)} 个文件"
+    STATE["orders"] = classify(receipts)
+    sid = uuid.uuid4().hex[:8]
+    STATE["sid"] = sid
+    names = [os.path.basename(p) for p in paths]
+    name = names[0] if len(names) == 1 else ", ".join(names[:3]) + (f" 等{len(names)}个" if len(names) > 3 else "")
+    session = {
+        "id": sid, "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "source": STATE["source"], "source_name": name,
+        "summary": _summary(STATE["orders"]),
+        "orders": [order_dict(o) for o in STATE["orders"]],
+    }
+    sessions = _load_history()
+    sessions.insert(0, session)
+    _save_history(sessions[:100])
+    return jsonify({"source": STATE["source"], "sid": sid,
+                    "receipts": [receipt_dict(r) for r in receipts],
+                    "orders": [order_dict(o) for o in STATE["orders"]]})
 
 
 @app.route("/api/history")
