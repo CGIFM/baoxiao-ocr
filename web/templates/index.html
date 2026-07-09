@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>报销凭证归集</title>
+<style>
+  :root {
+    --bg: #f4f6fa; --card: #ffffff; --border: #e4e8ef; --text: #1a2233;
+    --muted: #6b7689; --primary: #3b6fee; --danger: #e0455a; --ok: #16a06c;
+    --accent: #f0f4ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { position: sticky; top: 0; z-index: 10; background: var(--card);
+           border-bottom: 1px solid var(--border); padding: 14px 22px; box-shadow: 0 1px 8px rgba(0,0,0,.04); }
+  h1 { margin: 0 0 10px; font-size: 18px; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input[type=text] { flex: 1; min-width: 280px; padding: 9px 12px; border: 1px solid var(--border);
+                     border-radius: 8px; font-size: 13px; font-family: inherit; }
+  button { padding: 9px 16px; border: 1px solid var(--border); background: var(--card);
+           border-radius: 8px; cursor: pointer; font-size: 13px; font-family: inherit; transition: .15s; }
+  button:hover { background: var(--accent); border-color: var(--primary); }
+  button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+  button.primary:hover { background: #2b5bdd; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .status { margin-top: 8px; font-size: 13px; color: var(--muted); min-height: 18px; }
+  .status.err { color: var(--danger); }
+  .status.ok { color: var(--ok); }
+  main { padding: 20px 22px 80px; max-width: 1400px; margin: 0 auto; }
+  .order { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+           margin-bottom: 18px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.04); }
+  .order-head { display: flex; align-items: center; gap: 14px; padding: 14px 18px;
+                border-bottom: 1px solid var(--border); background: linear-gradient(90deg, var(--accent), transparent); }
+  .order-id { font-weight: 700; font-size: 15px; }
+  .order-title { color: var(--muted); font-size: 13px; flex: 1; }
+  .order-amount { font-size: 20px; font-weight: 700; color: var(--danger); }
+  .order-date { font-size: 12px; color: var(--muted); }
+  .receipts { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; padding: 16px; }
+  .receipt { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #fafbfd; }
+  .receipt img { width: 100%; height: 200px; object-fit: contain; background: #fff; cursor: zoom-in;
+                 border-bottom: 1px solid var(--border); }
+  .receipt .body { padding: 10px 12px; font-size: 12px; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+  .tag.发票 { background: #e6f4ff; color: #1f6feb; }
+  .tag.行程单 { background: #fff3e0; color: #c46a00; }
+  .tag.图片 { background: #f0f0f3; color: #555; }
+  .tag.扫描件 { background: #e9f5ee; color: var(--ok); }
+  .src { color: var(--muted); font-size: 11px; margin-left: 6px; }
+  .amt-row { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
+  .amt-row label { color: var(--muted); font-size: 11px; }
+  .amt-row input { width: 90px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
+                   font-size: 14px; font-weight: 600; color: var(--danger); }
+  .amt-row input.dirty { border-color: var(--danger); background: #fff5f5; }
+  .info { color: var(--muted); font-size: 11px; line-height: 1.6; word-break: break-all; }
+  .info b { color: var(--text); font-weight: 600; }
+  .empty { text-align: center; padding: 60px; color: var(--muted); }
+  #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; z-index: 100;
+              justify-content: center; align-items: center; cursor: zoom-out; }
+  #lightbox img { max-width: 92%; max-height: 92%; }
+  .summary { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .summary b { color: var(--danger); }
+  .download-link { color: var(--primary); text-decoration: underline; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📑 报销凭证归集</h1>
+  <div class="bar">
+    <input type="text" id="path" value="/Users/cgifm/Desktop/报销/合并.pdf" placeholder="输入 PDF 或文件夹路径">
+    <button onclick="scan()">🔍 识别</button>
+    <button onclick="regroup()">↻ 重新归类</button>
+    <button class="primary" onclick="exportPdf()">📄 导出 PDF</button>
+  </div>
+  <div class="status" id="status">填好路径点「识别」，或拖入文件/文件夹。</div>
+</header>
+<main>
+  <div class="summary" id="summary"></div>
+  <div id="orders"><div class="empty">尚未识别。点「识别」开始。</div></div>
+</main>
+<div id="lightbox" onclick="this.style.display='none'"><img id="lbImg"></div>
+
+<script>
+let state = { receipts: [], orders: [] };
+let edits = {};  // id -> {amount, title, invoice_no}
+
+function $(s) { return document.querySelector(s); }
+function setStatus(msg, type) {
+  const el = $("#status");
+  el.textContent = msg || "";
+  el.className = "status" + (type ? " " + type : "");
+}
+
+async function scan() {
+  const path = $("#path").value.trim();
+  if (!path) return setStatus("请填路径", "err");
+  setStatus("🔍 正在识别（截图/扫描件走 OCR，可能要十几秒）…");
+  edits = {};
+  try {
+    const r = await fetch("/api/scan", { method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ path }) });
+    const j = await r.json();
+    if (j.error) return setStatus(j.error, "err");
+    state.receipts = j.receipts;
+    state.orders = j.orders;
+    render();
+    setStatus(`✅ 识别完成：${j.receipts.length} 张票据，���为 ${j.orders.length} 个订单`, "ok");
+  } catch (e) { setStatus("识别失败：" + e, "err"); }
+}
+
+async function regroup() {
+  const dirty = Object.keys(edits);
+  if (!dirty.length) return setStatus("没有改动，无需重新归类", "err");
+  setStatus("↻ 重新归类…");
+  try {
+    const r = await fetch("/api/regroup", { method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ receipts: dirty.map(id => ({ id, ...edits[id] })) }) });
+    const j = await r.json();
+    if (j.error) return setStatus(j.error, "err");
+    state.orders = j.orders;
+    edits = {};
+    render();
+    setStatus("✅ 已按新金额重新归类", "ok");
+  } catch (e) { setStatus("归类失败：" + e, "err"); }
+}
+
+async function exportPdf() {
+  if (!state.orders.length) return setStatus("请先识别", "err");
+  setStatus("📄 正在导出 PDF…");
+  try {
+    const r = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const j = await r.json();
+    if (j.error) return setStatus(j.error, "err");
+    setStatus(`✅ 已导出：${j.pdf} (${j.size_kb} KB) → `, "ok");
+    $("#status").innerHTML += `<span class="download-link" onclick="location.href='/api/download'">点击下载</span>`;
+  } catch (e) { setStatus("导出失败：" + e, "err"); }
+}
+
+function onAmtInput(id, val) {
+  edits[id] = edits[id] || {};
+  edits[id].amount = val;
+}
+
+function fmtAmt(a) { return (a === null || a === undefined) ? "—" : `¥${Number(a).toFixed(2)}`; }
+
+function render() {
+  const total = state.orders.reduce((s, o) => s + (o.amount || 0), 0);
+  $("#summary").innerHTML = `共 <b>${state.orders.length}</b> 个订单 · <b>${state.receipts.length}</b> 张凭证 · 合计 <b>${fmtAmt(total)}</b>`;
+  if (!state.orders.length) { $("#orders").innerHTML = '<div class="empty">没有识别到票据</div>'; return; }
+  $("#orders").innerHTML = state.orders.map(o => `
+    <section class="order">
+      <div class="order-head">
+        <span class="order-id">${o.id}</span>
+        <span class="order-title">${o.title || ""}</span>
+        <span class="order-date">${o.date || ""}</span>
+        <span class="order-amount">${fmtAmt(o.amount)}</span>
+      </div>
+      <div class="receipts">
+        ${o.receipts.map(r => receiptHtml(r)).join("")}
+      </div>
+    </section>`).join("");
+}
+
+function receiptHtml(r) {
+  const img = r.image_path ? `/api/image?path=${encodeURIComponent(r.image_path)}` : "";
+  const dirty = edits[r.id] && edits[r.id].amount !== undefined && edits[r.id].amount != r.amount ? "dirty" : "";
+  return `<div class="receipt">
+    ${img ? `<img src="${img}" onclick="lightbox('${img}')">` : ""}
+    <div class="body">
+      <span class="tag ${r.kind}">${r.kind}</span><span class="src">${r.source_file}${r.source_page ? " p" + r.source_page : ""}</span>
+      <div class="amt-row"><label>金额</label>
+        <input type="text" value="${r.amount ?? ""}" class="${dirty}" onchange="onAmtInput('${r.id}', this.value)">
+      </div>
+      <div class="info">
+        ${r.title ? `<div><b>标题：</b>${r.title}</div>` : ""}
+        ${r.date ? `<div><b>日期：</b>${r.date}</div>` : ""}
+        ${r.invoice_no ? `<div><b>发票号：</b>${r.invoice_no}</div>` : ""}
+        ${r.description ? `<div><b>说明：</b>${r.description}</div>` : ""}
+        ${r.method ? `<div><b>提取：</b>${r.method}</div>` : ""}
+        ${r.note ? `<div style="color:#e0455a">${r.note}</div>` : ""}
+      </div>
+    </div>
+  </div>`;
+}
+
+function lightbox(url) {
+  $("#lbImg").src = url;
+  $("#lightbox").style.display = "flex";
+}
+
+// 拖拽路径支持
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (f) { $("#path").value = f.path; scan(); }
+});
+$("#path").addEventListener("keydown", e => { if (e.key === "Enter") scan(); });
+</script>
+</body>
+</html>
