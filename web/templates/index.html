@@ -168,13 +168,25 @@ function renderHistory() {
   $("#histDelBtn").disabled = histSel.size === 0;
   $("#historyList").innerHTML = histSessions.map(s => `
     <div class="hist-item ${s.id === state.sid ? 'active' : ''}" onclick="loadSession('${s.id}')">
-      <input type="checkbox" onclick="event.stopPropagation()" onchange="toggleHistSel('${s.id}', this.checked)" ${histSel.has(s.id) ? 'checked' : ''}>
+      <input type="checkbox" onclick="event.stopPropagation();toggleHistSel('${s.id}', event)" ${histSel.has(s.id) ? 'checked' : ''}>
       <div class="hist-time">${(s.time || '').slice(5, 16)}</div>
       <div class="hist-src">${s.source_name || s.source}</div>
       <div class="hist-sum">${(s.summary||{}).orders || 0}订单 · ${(s.summary||{}).receipts || 0}张 · ¥${(s.summary||{}).total || 0}</div>
     </div>`).join("");
 }
-function toggleHistSel(sid, on) { on ? histSel.add(sid) : histSel.delete(sid); renderHistory(); }
+let lastHistSel = null;
+function toggleHistSel(sid, ev) {
+  const checked = ev.target.checked;
+  if (ev.shiftKey && lastHistSel) {
+    const ids = histSessions.map(s => s.id);
+    const i1 = ids.indexOf(lastHistSel), i2 = ids.indexOf(sid);
+    if (i1 >= 0 && i2 >= 0) { const [a, b] = [Math.min(i1, i2), Math.max(i1, i2)]; for (let i = a; i <= b; i++) histSel.add(ids[i]); }
+  } else {
+    checked ? histSel.add(sid) : histSel.delete(sid);
+    lastHistSel = sid;
+  }
+  renderHistory();
+}
 async function loadSession(sid) {
   setStatus("📂 加载历史…");
   const r = await fetch(`/api/history/load?sid=${sid}`); const j = await r.json();
@@ -434,7 +446,7 @@ document.addEventListener("keydown", e => {
   else if (mod && e.key.toLowerCase() === "x" && !editing && selected.size) { e.preventDefault(); cut(); }
   else if (mod && e.key.toLowerCase() === "z" && !editing) { e.preventDefault(); undo(); }
   else if ((e.key === "Delete" || e.key === "Backspace") && !editing && selected.size) { e.preventDefault(); deleteSelected(); }
-  else if (e.key === "Escape" && !editing) { selected.clear(); clipboard = []; $("#status").textContent = ""; render(); }
+  else if (e.key === "Escape" && !editing) { selected.clear(); clipboard = []; histSel.clear(); lastHistSel = null; $("#status").textContent = ""; render(); renderHistory(); }
 });
 
 // 拖拽路径
