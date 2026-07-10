@@ -19,7 +19,7 @@ from . import baidu_ocr
 
 IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
 RENDER_DPI = 150
-CACHE_DIR = os.path.join(tempfile.gettempdir(), "baoxiao_render")
+CACHE_DIR = os.path.join(os.path.expanduser("~"), ".baoxiao-ocr", "render")
 os.makedirs(CACHE_DIR, exist_ok=True)
 
 # —— 通用正则 ——

@@ -24,7 +24,7 @@ _CN_FONT_CANDIDATES = [
     "/Library/Fonts/Arial Unicode.ttf",
 ]
 _FONT_NAME = None
-_COMPRESS_CACHE = os.path.join(tempfile.gettempdir(), "baoxiao_pdf_compress")
+_COMPRESS_CACHE = os.path.join(os.path.expanduser("~"), ".baoxiao-ocr", "compress")
 os.makedirs(_COMPRESS_CACHE, exist_ok=True)
 
 

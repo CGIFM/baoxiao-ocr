@@ -119,7 +119,7 @@ def ocr(image_path: str, endpoint: str = None, raw: bool = False, retries: int =
     if not os.path.exists(image_path):
         return {"error": f"图片不存在：{image_path}"}
 
-    cache_dir = os.path.join(tempfile.gettempdir(), "baoxiao_ocr_cache")
+    cache_dir = os.path.join(os.path.expanduser("~"), ".baoxiao-ocr", "ocr_cache")
     os.makedirs(cache_dir, exist_ok=True)
     cache_file = os.path.join(cache_dir, f"{_file_md5(image_path)}_{endpoint}.json")
 
