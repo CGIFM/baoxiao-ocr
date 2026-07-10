@@ -288,7 +288,7 @@ def api_history_load():
         o = Order(id=od["id"], title=od.get("title", ""), amount=od.get("amount", 0), date=od.get("date", ""))
         for rd in od.get("receipts", []):
             o.receipts.append(Receipt(
-                id=rd["id"], kind=rd.get("kind", ""), amount=rd.get("amount"),
+                id=rd.get("id", ""), kind=rd.get("kind", ""), amount=rd.get("amount"),
                 date=rd.get("date", ""), invoice_no=rd.get("invoice_no", ""),
                 title=rd.get("title", ""), description=rd.get("description", ""),
                 source_file=rd.get("source_file", ""), source_page=rd.get("source_page", 0),
@@ -417,7 +417,7 @@ def api_replace():
         o = Order(id=od["id"], title=od.get("title", ""), amount=od.get("amount", 0), date=od.get("date", ""))
         for rd in od.get("receipts", []):
             o.receipts.append(Receipt(
-                id=rd["id"], kind=rd.get("kind", ""), amount=rd.get("amount"),
+                id=rd.get("id", ""), kind=rd.get("kind", ""), amount=rd.get("amount"),
                 date=rd.get("date", ""), invoice_no=rd.get("invoice_no", ""),
                 title=rd.get("title", ""), description=rd.get("description", ""),
                 source_file=rd.get("source_file", ""), source_page=rd.get("source_page", 0),
@@ -499,6 +499,16 @@ def api_image():
     if p and os.path.isfile(p):
         return send_file(p)
     return ("", 404)
+
+
+@app.route("/api/ocr_status")
+def api_ocr_status():
+    try:
+        from core.baidu_ocr import load_config
+        load_config()
+        return jsonify({"configured": True})
+    except Exception as e:
+        return jsonify({"configured": False, "error": str(e)})
 
 
 def _free_port(start=8766):

@@ -145,6 +145,7 @@
         <span class="hint">点选 · <kbd>Shift</kbd>+点 范围 · <kbd>⌘</kbd>+<kbd>A</kbd>全选 · <kbd>⌘</kbd>+<kbd>X</kbd>剪切 · <kbd>Del</kbd>删除 · <kbd>⌘</kbd>+<kbd>Z</kbd>撤销 · 双击标题重命名</span>
       </div>
       <div class="status" id="status">填好路径点「识别」，或拖入文件。</div>
+      <div id="ocrBanner" style="display:none;margin-top:6px;padding:6px 12px;background:#fff3e0;border:1px solid #f0c060;border-radius:6px;font-size:12px;color:#a06000"></div>
     </header>
     <div class="save-bar">
       <span class="save-status saved" id="saveStatus"><span class="save-dot"></span><span id="saveText">已保存</span></span>
@@ -337,6 +338,16 @@ async function openFolder() {
   if (j.error) setStatus(j.error, "err");
 }
 async function loadSaveDir() { try { const j = await (await fetch("/api/save_dir")).json(); $("#saveDir").textContent = j.folder; } catch (e) {} }
+async function checkOcr() {
+  try {
+    const j = await (await fetch("/api/ocr_status")).json();
+    if (!j.configured) {
+      const b = $("#ocrBanner");
+      b.style.display = "block";
+      b.textContent = "⚠️ 未配置百度OCR key，截图/扫描件无法识别。请编辑 ~/.claude/config/baidu_ocr.json 填 api_key 和 secret_key";
+    }
+  } catch (e) {}
+}
 
 // —— 选择/剪切/粘贴/删除/撤销 ——
 function toggleSelect(rId, ev) {
@@ -600,6 +611,7 @@ document.querySelector(".content").addEventListener("click", e => {
 
 loadHistory();
 loadSaveDir();
+checkOcr();
 </script>
 </body>
 </html>
