@@ -145,6 +145,7 @@
     </header>
     <div class="save-bar">
       <span class="save-status saved" id="saveStatus"><span class="save-dot"></span><span id="saveText">已保存</span></span>
+      <span style="font-size:12px;color:var(--muted);margin-left:14px;display:flex;align-items:center;gap:4px">PDF ≤ <input type="range" id="pdfMaxSize" min="1" max="50" value="10" oninput="$('#pdfMaxSizeVal').textContent=this.value+'MB'" style="width:90px"><span id="pdfMaxSizeVal" style="color:var(--primary);font-weight:600">10MB</span></span>
       <span style="flex:1"></span>
       <button onclick="saveNow()" class="save-btn">💾 保存</button>
     </div>
@@ -309,8 +310,9 @@ async function regroup() {
 }
 async function exportPdf() {
   if (!state.orders.length) return setStatus("请先识别", "err");
-  setStatus("📄 导出中…");
-  const r = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const maxMb = parseFloat($("#pdfMaxSize").value);
+  setStatus(`📄 导出中（压缩到 ≤${maxMb}MB）…`);
+  const r = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ max_size_mb: maxMb }) });
   const j = await r.json();
   if (j.error) return setStatus(j.error, "err");
   setStatus(`✅ 已导出到 ${j.folder}（${j.size_kb} KB），已用默认程序打开 PDF，访达已定位文件夹`, "ok");

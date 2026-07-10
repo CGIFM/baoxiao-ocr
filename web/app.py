@@ -435,9 +435,13 @@ def api_export():
         return jsonify({"error": "没有可导出的订单"}), 400
     save_dir = os.path.expanduser(STATE.get("save_dir", "~/Downloads"))
     os.makedirs(save_dir, exist_ok=True)
+    try:
+        max_mb = float((request.json or {}).get("max_size_mb") or 10)
+    except Exception:
+        max_mb = 10
     out = os.path.join(save_dir, f"报销汇总_{uuid.uuid4().hex[:6]}.pdf")
     try:
-        export_pdf(orders, out)
+        export_pdf(orders, out, max_size_mb=max_mb)
     except Exception as e:
         return jsonify({"error": f"导出失败：{e}"}), 500
     STATE["last_pdf"] = out
