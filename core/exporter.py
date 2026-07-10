@@ -120,6 +120,7 @@ def export_pdf(orders: list, out_path: str, title: str = "报销凭证汇总",
                     progress(f"拼图 {cur-1}/{total_pages}")
             else:
                 for ri, r in enumerate(o.receipts):
+                    c.setPageSize((W, Hh))
                     _draw_header(c, o, cur, total_pages, font, W, Hh, M, header_h, f"{ri+1}/{len(o.receipts)}")
                     _draw_receipt(c, r, o, font, W, Hh, M, header_h, gap, img_map)
                     c.showPage()

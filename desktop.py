@@ -35,7 +35,7 @@ def main():
 
     # 后台跑 Flask
     server = threading.Thread(
-        target=lambda: app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False),
+        target=lambda: app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False, threaded=False),
         daemon=True,
     )
     server.start()

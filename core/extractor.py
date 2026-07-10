@@ -7,6 +7,7 @@
 import os
 import re
 import html
+import hashlib
 import unicodedata
 import tempfile
 import xml.etree.ElementTree as ET
@@ -82,7 +83,17 @@ def scan_path(path: str, progress: Optional[Callable[[str], None]] = None) -> li
     ext = os.path.splitext(path)[1].lower()
     rs = []
     if ext == ".pdf":
-        rs = _process_pdf(path, {}, log)
+        # 扫同目录 XML（电子发票配套，提升金额/行程精确度）
+        xml_index = {}
+        d = os.path.dirname(path)
+        if d and os.path.isdir(d):
+            for f in os.listdir(d):
+                if f.lower().endswith(".xml"):
+                    try:
+                        xml_index.update(_parse_xml(os.path.join(d, f)))
+                    except Exception:
+                        pass
+        rs = _process_pdf(path, xml_index, log)
     elif ext in IMG_EXTS:
         r = _process_image(path)
         if r:
@@ -127,7 +138,7 @@ def _parse_xml(path: str) -> dict:
 
 def _render_page(pdf_path: str, page_idx: int) -> str:
     """渲染 PDF 某页为 PNG（带缓存），返回图片路径。"""
-    key = f"{os.path.basename(pdf_path)}_{page_idx + 1:02d}"
+    key = f"{hashlib.md5(pdf_path.encode('utf-8')).hexdigest()[:8]}_{os.path.basename(pdf_path)}_{page_idx + 1:02d}"
     # 用文件 mtime 让缓存失效
     out = os.path.join(CACHE_DIR, f"{key}.png")
     try:
