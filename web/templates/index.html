@@ -146,8 +146,7 @@
     <div class="save-bar">
       <span class="save-status saved" id="saveStatus"><span class="save-dot"></span><span id="saveText">已保存</span></span>
       <span style="font-size:12px;color:var(--muted);margin-left:14px;display:flex;align-items:center;gap:4px">PDF ≤ <input type="range" id="pdfMaxSize" min="1" max="50" value="10" oninput="$('#pdfMaxSizeVal').textContent=this.value+'MB'" style="width:90px"><span id="pdfMaxSizeVal" style="color:var(--primary);font-weight:600">10MB</span></span>
-      <label style="font-size:12px;color:var(--muted);margin-left:10px;display:flex;align-items:center;gap:3px"><input type="checkbox" id="collageEnable" onchange="render()"> 拼图</label>
-      <select id="collageDir" style="font-size:12px;padding:2px;border:1px solid var(--border);border-radius:5px" onchange="render()"><option value="auto">自动</option><option value="h">横向</option><option value="v">竖向</option></select>
+      <label style="font-size:12px;color:var(--muted);margin-left:10px;display:flex;align-items:center;gap:3px"><input type="checkbox" id="collageEnable" onchange="render()"> 拼图(横向A4)</label>
       <span style="flex:1"></span>
       <button onclick="saveNow()" class="save-btn">💾 保存</button>
     </div>
@@ -314,7 +313,7 @@ async function exportPdf() {
   if (!state.orders.length) return setStatus("请先识别", "err");
   const maxMb = parseFloat($("#pdfMaxSize").value);
   const collageOn = $("#collageEnable").checked;
-  const collage = { enabled: collageOn, direction: $("#collageDir").value, per_order: state.collagePerOrder };
+  const collage = { enabled: collageOn, per_order: state.collagePerOrder };
   setStatus(`📄 导出中（≤${maxMb}MB${collageOn ? '·拼图' : ''}）…`);
   const r = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ max_size_mb: maxMb, collage }) });
   const j = await r.json();

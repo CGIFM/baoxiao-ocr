@@ -113,8 +113,7 @@ def export_pdf(orders: list, out_path: str, title: str = "报销凭证汇总",
         cur = 2
         for o, start, uc in order_pages:
             if uc:
-                _draw_collage_page(c, o, cur, total_pages, (collage or {}).get("direction", "auto"),
-                                   font, W, Hh, M, header_h, gap, img_map)
+                _draw_collage_page(c, o, cur, total_pages, font, W, Hh, M, header_h, gap, img_map)
                 c.showPage()
                 cur += 1
                 if progress:
@@ -254,9 +253,10 @@ def _draw_receipt(c, r, order, font, W, H, M, header_h, gap, img_map):
         c.drawString(M, M + 6, extra[:110])
 
 
-def _draw_collage_page(c, order, page_no, total_pages, direction, font, W0, H0, M, header_h, gap, img_map):
-    """拼图：按图片平均宽高比自动选 A4 方向——多竖图(高>宽)→横向A4左右排；多横图→竖向A4上下排。direction: 'auto'/'h'/'v'。"""
-    from reportlab.lib.pagesizes import A4, landscape, portrait
+def _draw_collage_page(c, order, page_no, total_pages, font, W0, H0, M, header_h, gap, img_map):
+    """拼图：固定横向 A4，多图自适应网格排版（cols×rows，每图居中 fit 各自格子）。"""
+    import math
+    from reportlab.lib.pagesizes import A4, landscape
     items = []
     for r in order.receipts:
         p = _img_path_for(r, img_map)
@@ -266,49 +266,32 @@ def _draw_collage_page(c, order, page_no, total_pages, direction, font, W0, H0, 
                     items.append((im.size, p))
             except Exception:
                 continue
-    if not items:
-        c.setPageSize(portrait(A4))
-        return
-    aspects = [iw / ih for (iw, ih), _ in items if ih > 0]
-    avg = sum(aspects) / len(aspects) if aspects else 1
-    landscape_mode = (avg < 1) if direction == "auto" else (direction == "h")
-    pagesize = landscape(A4) if landscape_mode else portrait(A4)
+    pagesize = landscape(A4)
     W, H = pagesize
     c.setPageSize(pagesize)
-
+    if not items:
+        return
     _draw_header(c, order, page_no, total_pages, font, W, H, M, header_h, f"拼图 {len(order.receipts)}张")
     top = H - M - header_h - gap
     avail_w = W - 2 * M - 8
     avail_h = top - M - 26
-    if landscape_mode:
-        # 横向 A4：竖图左右排成一排
-        n = len(items)
-        each_w = (avail_w - gap * (n - 1)) / n
-        scaled = [(each_w, ih * each_w / iw) for (iw, ih), _ in items]
-        max_h = max(h for _, h in scaled)
-        if max_h > avail_h:
-            s = avail_h / max_h
-            scaled = [(w * s, h * s) for w, h in scaled]
-        x = M + 4
-        for (_, p), (dw, dh) in zip(items, scaled):
-            y = top - dh
-            c.drawImage(p, x, y, dw, dh, preserveAspectRatio=True, mask="auto")
-            c.setStrokeColorRGB(0.85, 0.85, 0.85); c.setLineWidth(0.5)
-            c.rect(x, y, dw, dh, fill=0, stroke=1)
-            x += dw + gap
-    else:
-        # 竖向 A4：横图上下排
-        scaled = [(avail_w, ih * avail_w / iw) for (iw, ih), _ in items]
-        total_h = sum(h for _, h in scaled) + gap * (len(scaled) - 1)
-        if total_h > avail_h:
-            s = avail_h / total_h
-            scaled = [(w * s, h * s) for w, h in scaled]
-        y = top
-        for (_, p), (dw, dh) in zip(items, scaled):
-            x = (W - dw) / 2
-            c.drawImage(p, x, y - dh, dw, dh, preserveAspectRatio=True, mask="auto")
-            c.setStrokeColorRGB(0.85, 0.85, 0.85); c.setLineWidth(0.5)
-            c.rect(x, y - dh, dw, dh, fill=0, stroke=1)
-            y -= dh + gap
+    n = len(items)
+    # 按宽高比算列数，行数自适应，尽量填满横版 A4
+    cols = max(1, math.ceil(math.sqrt(n * (W / H))))
+    rows = math.ceil(n / cols)
+    cell_w = (avail_w - gap * (cols - 1)) / cols
+    cell_h = (avail_h - gap * (rows - 1)) / rows
+    for i, ((iw, ih), p) in enumerate(items):
+        row = i // cols
+        col = i % cols
+        cx = M + 4 + col * (cell_w + gap)
+        cy_top = top - row * (cell_h + gap)
+        scale = min(cell_w / iw, cell_h / ih)
+        dw, dh = iw * scale, ih * scale
+        x = cx + (cell_w - dw) / 2
+        y = cy_top - cell_h + (cell_h - dh) / 2
+        c.drawImage(p, x, y, dw, dh, preserveAspectRatio=True, mask="auto")
+        c.setStrokeColorRGB(0.85, 0.85, 0.85); c.setLineWidth(0.5)
+        c.rect(x, y, dw, dh, fill=0, stroke=1)
     c.setFont(font, 8); c.setFillColorRGB(0.45, 0.45, 0.45)
-    c.drawString(M, M + 8, f"拼图 {len(items)} 张  ·  订单金额：¥{order.amount:.2f}" if order.amount is not None else f"拼图 {len(items)} 张")
+    c.drawString(M, M + 8, f"拼图 {n} 张  ·  订单金额：¥{order.amount:.2f}" if order.amount is not None else f"拼图 {n} 张")
