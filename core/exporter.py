@@ -113,7 +113,7 @@ def export_pdf(orders: list, out_path: str, title: str = "报销凭证汇总",
         cur = 2
         for o, start, uc in order_pages:
             if uc:
-                _draw_collage_page(c, o, cur, total_pages, (collage or {}).get("direction", "v"),
+                _draw_collage_page(c, o, cur, total_pages, (collage or {}).get("direction", "auto"),
                                    font, W, Hh, M, header_h, gap, img_map)
                 c.showPage()
                 cur += 1
@@ -254,12 +254,9 @@ def _draw_receipt(c, r, order, font, W, H, M, header_h, gap, img_map):
         c.drawString(M, M + 6, extra[:110])
 
 
-def _draw_collage_page(c, order, page_no, total_pages, direction, font, W, H, M, header_h, gap, img_map):
-    """把订单所有图片拼到一页。direction: 'h' 横向左右排, 'v' 竖向上下排。"""
-    _draw_header(c, order, page_no, total_pages, font, W, H, M, header_h, f"拼图 {len(order.receipts)}张")
-    top = H - M - header_h - gap
-    avail_w = W - 2 * M - 8
-    avail_h = top - M - 26
+def _draw_collage_page(c, order, page_no, total_pages, direction, font, W0, H0, M, header_h, gap, img_map):
+    """拼图：按图片平均宽高比自动选 A4 方向——多竖图(高>宽)→横向A4左右排；多横图→竖向A4上下排。direction: 'auto'/'h'/'v'。"""
+    from reportlab.lib.pagesizes import A4, landscape, portrait
     items = []
     for r in order.receipts:
         p = _img_path_for(r, img_map)
@@ -270,9 +267,21 @@ def _draw_collage_page(c, order, page_no, total_pages, direction, font, W, H, M,
             except Exception:
                 continue
     if not items:
+        c.setPageSize(portrait(A4))
         return
-    # 算每张缩放后尺寸
-    if direction == "h":
+    aspects = [iw / ih for (iw, ih), _ in items if ih > 0]
+    avg = sum(aspects) / len(aspects) if aspects else 1
+    landscape_mode = (avg < 1) if direction == "auto" else (direction == "h")
+    pagesize = landscape(A4) if landscape_mode else portrait(A4)
+    W, H = pagesize
+    c.setPageSize(pagesize)
+
+    _draw_header(c, order, page_no, total_pages, font, W, H, M, header_h, f"拼图 {len(order.receipts)}张")
+    top = H - M - header_h - gap
+    avail_w = W - 2 * M - 8
+    avail_h = top - M - 26
+    if landscape_mode:
+        # 横向 A4：竖图左右排成一排
         n = len(items)
         each_w = (avail_w - gap * (n - 1)) / n
         scaled = [(each_w, ih * each_w / iw) for (iw, ih), _ in items]
@@ -288,6 +297,7 @@ def _draw_collage_page(c, order, page_no, total_pages, direction, font, W, H, M,
             c.rect(x, y, dw, dh, fill=0, stroke=1)
             x += dw + gap
     else:
+        # 竖向 A4：横图上下排
         scaled = [(avail_w, ih * avail_w / iw) for (iw, ih), _ in items]
         total_h = sum(h for _, h in scaled) + gap * (len(scaled) - 1)
         if total_h > avail_h:
