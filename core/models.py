@@ -52,23 +52,21 @@ class Order:
         self.refresh()
 
     def refresh(self):
-        """根据所含票据刷新订单标题/日期/金额。"""
+        """刷新日期/金额；标题只在为空时设（不覆盖用户手动重命名）。"""
         if not self.receipts:
             return
-        # 日期：取最早的
         dates = [r.date for r in self.receipts if r.date]
         if dates:
             self.date = sorted(dates)[0]
-        # 标题：优先用发票/行程单的 title，否则用第一个票据
-        for r in self.receipts:
-            if r.title and r.kind in ("发票", "行程单"):
-                self.title = r.title
-                break
-        else:
-            titled = [r for r in self.receipts if r.title]
-            if titled:
-                self.title = titled[0].title
-        # 金额：优先取发票金额（最权威），否则取最大
+        if not self.title:
+            for r in self.receipts:
+                if r.title and r.kind in ("发票", "行程单"):
+                    self.title = r.title
+                    break
+            else:
+                titled = [r for r in self.receipts if r.title]
+                if titled:
+                    self.title = titled[0].title
         inv = [r.amount for r in self.receipts if r.amount is not None and r.kind == "发票"]
         all_amt = [r.amount for r in self.receipts if r.amount is not None]
         if inv:
