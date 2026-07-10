@@ -72,6 +72,8 @@
   #toast { position: fixed; bottom: 22px; right: 22px; background: rgba(40,44,52,.92); color: #fff; padding: 7px 14px; border-radius: 8px; font-size: 12px; opacity: 0; transition: opacity .3s; z-index: 200; pointer-events: none; }
   #toast.show { opacity: 1; }
   body.drag-over { outline: 3px dashed var(--primary); outline-offset: -8px; background: #eef3ff; }
+  .receipt.broken img { display: none; }
+  .receipt.broken::after { content: "图片缺失（重启或源文件移动，重新识别可恢复）"; position: absolute; top: 90px; left: 0; right: 0; text-align: center; color: var(--muted); font-size: 12px; pointer-events: none; }
   .content { padding: 20px 22px 80px; max-width: 1300px; flex: 1; overflow-y: auto; }
   .summary { font-size: 13px; color: var(--muted); margin-bottom: 14px; } .summary b { color: var(--danger); }
   .order { background: var(--card); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 18px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.04); }
@@ -459,7 +461,7 @@ function receiptHtml(r) {
   const dirty = edits[r.id] && edits[r.id].amount !== undefined && edits[r.id].amount != r.amount ? "dirty" : "";
   return `<div class="receipt ${isSel}" onclick="toggleSelect('${r.id}', event)">
     <div class="check">${isSel ? "✓" : ""}</div>
-    ${img ? `<img src="${img}" onclick="lightbox('${img}', event)" onerror="this.style.display='none'">` : ""}
+    ${img ? `<img src="${img}" onclick="lightbox('${img}', event)" onerror="this.style.display='none';this.closest('.receipt').classList.add('broken')">` : '<div style="height:190px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;background:#f5f5f5;border-bottom:1px solid var(--border)">无图片</div>'}
     <div class="body">
       <span class="tag ${r.kind}">${r.kind}</span><span class="src">${r.source_file}${r.source_page ? " p" + r.source_page : ""}</span>
       <div class="amt-row" onclick="event.stopPropagation()"><label>金额</label><input type="text" value="${r.amount ?? ""}" class="${dirty}" onclick="event.stopPropagation()" onchange="onAmtInput('${r.id}', this.value)"></div>
