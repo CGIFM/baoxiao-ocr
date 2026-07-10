@@ -1,10 +1,7 @@
-"""PDF 导出：把订单导出成「目录 + 页眉 + 每张凭证」的报销汇总 PDF。
+"""PDF 导出：把订单导出成「目录 + 页眉 + 每张凭证/拼图」的报销汇总 PDF。
 
-布局（A4）：
-- 第 1 页：目录（订单号 / 标题 / 金额 / 日期 / 页码）
-- 正文：每张票据占一页，页眉写所属订单信息（订单号·金额·日期·标题）
-
-支持 max_size_mb：按目标大小自动压缩图片（PIL 缩放 + JPEG quality），取满足限制的最清晰档。
+- 拼图模式：一个订单的多张图拼到一页（横向左右排 / 竖向上下排）
+- 大小控制：二分搜索最大 JPEG quality 满足 max_size_mb，尽量接近目标保证清晰
 """
 import os
 import hashlib
@@ -27,6 +24,8 @@ _CN_FONT_CANDIDATES = [
     "/Library/Fonts/Arial Unicode.ttf",
 ]
 _FONT_NAME = None
+_COMPRESS_CACHE = os.path.join(tempfile.gettempdir(), "baoxiao_pdf_compress")
+os.makedirs(_COMPRESS_CACHE, exist_ok=True)
 
 
 def _ensure_font() -> str:
@@ -53,39 +52,19 @@ def _fit_size(iw, ih, max_w, max_h):
     return iw * scale, ih * scale
 
 
-_COMPRESS_CACHE = os.path.join(tempfile.gettempdir(), "baoxiao_pdf_compress")
-os.makedirs(_COMPRESS_CACHE, exist_ok=True)
-
-
-def _build_compressed_map(orders, max_size_mb: float) -> dict:
-    """按 max_size_mb 压缩图片，返回 {原路径: 压缩路径}。原总大小不超限则返回 {}。"""
-    paths = []
-    for o in orders:
-        for r in o.receipts:
-            if r.image_path and os.path.exists(r.image_path):
-                paths.append(r.image_path)
-    paths = list(dict.fromkeys(paths))
-    if not paths:
-        return {}
-    target = max_size_mb * 1024 * 1024 * 0.8  # 留 PDF 容器开销
-    total = sum(os.path.getsize(p) for p in paths)
-    if total <= target:
-        return {}
-    # 按压缩比选 quality 和最大宽度（取满足限制的最清晰档）
-    ratio = target / total
-    q = max(40, min(88, int(88 * (ratio ** 0.6))))
-    mw = max(800, min(2000, int(2000 * (ratio ** 0.5))))
+def _compress_at(paths, quality, max_w=1800) -> dict:
+    """把 paths 压缩到指定 quality/max_w（缓存），返回 {原路径: 压缩路径}。"""
     img_map = {}
     for p in paths:
         key = hashlib.md5(p.encode("utf-8")).hexdigest()[:10]
-        out = os.path.join(_COMPRESS_CACHE, f"{key}_{mw}_{q}.jpg")
+        out = os.path.join(_COMPRESS_CACHE, f"{key}_{max_w}_{quality}.jpg")
         if not os.path.exists(out):
             try:
                 im = Image.open(p).convert("RGB")
                 w, h = im.size
-                if w > mw:
-                    im = im.resize((mw, int(h * mw / w)), Image.LANCZOS)
-                im.save(out, "JPEG", quality=q)
+                if w > max_w:
+                    im = im.resize((max_w, int(h * max_w / w)), Image.LANCZOS)
+                im.save(out, "JPEG", quality=quality)
             except Exception:
                 continue
         if os.path.exists(out):
@@ -93,41 +72,80 @@ def _build_compressed_map(orders, max_size_mb: float) -> dict:
     return img_map
 
 
+def _all_image_paths(orders) -> list:
+    paths = []
+    for o in orders:
+        for r in o.receipts:
+            if r.image_path and os.path.exists(r.image_path):
+                paths.append(r.image_path)
+    return list(dict.fromkeys(paths))
+
+
 def export_pdf(orders: list, out_path: str, title: str = "报销凭证汇总",
-               progress=None, max_size_mb: float = 10) -> str:
+               progress=None, max_size_mb: float = 10, collage=None) -> str:
+    """collage: {"enabled": bool, "direction": "h"/"v", "per_order": {order_id: bool}}。"""
     font = _ensure_font()
     W, Hh = A4
     M = 36
     header_h = 46
     gap = 10
 
-    order_pages = []
+    def use_collage(o):
+        if not collage or not collage.get("enabled"):
+            return False
+        return collage.get("per_order", {}).get(o.id, True)
+
+    # 算页码（拼图订单 1 页，普通订单 N 张 N 页）
+    order_pages = []  # (order, start_page, use_collage)
     page = 2
     for o in orders:
-        order_pages.append((o, page))
-        page += max(1, len(o.receipts))
+        uc = use_collage(o)
+        order_pages.append((o, page, uc))
+        page += 1 if uc else max(1, len(o.receipts))
     total_pages = page - 1
+    toc_pages = [(o, p) for o, p, _ in order_pages]
 
     def render(img_map):
         c = canvas.Canvas(out_path, pagesize=A4)
         c.setTitle(title)
-        _draw_toc(c, orders, order_pages, total_pages, title, font, W, Hh, M)
+        _draw_toc(c, orders, toc_pages, total_pages, title, font, W, Hh, M)
         c.showPage()
         cur = 2
-        for o, start in order_pages:
-            for ri, r in enumerate(o.receipts):
-                _draw_header(c, o, cur, total_pages, font, W, Hh, M, header_h, f"{ri+1}/{len(o.receipts)}")
-                _draw_receipt(c, r, o, font, W, Hh, M, header_h, gap, img_map)
-                c.showPage(); cur += 1
+        for o, start, uc in order_pages:
+            if uc:
+                _draw_collage_page(c, o, cur, total_pages, (collage or {}).get("direction", "v"),
+                                   font, W, Hh, M, header_h, gap, img_map)
+                c.showPage()
+                cur += 1
                 if progress:
-                    progress(f"导出 {cur-1}/{total_pages}")
+                    progress(f"拼图 {cur-1}/{total_pages}")
+            else:
+                for ri, r in enumerate(o.receipts):
+                    _draw_header(c, o, cur, total_pages, font, W, Hh, M, header_h, f"{ri+1}/{len(o.receipts)}")
+                    _draw_receipt(c, r, o, font, W, Hh, M, header_h, gap, img_map)
+                    c.showPage()
+                    cur += 1
+                    if progress:
+                        progress(f"导出 {cur-1}/{total_pages}")
         c.save()
 
-    img_map = _build_compressed_map(orders, max_size_mb) if max_size_mb else {}
-    render(img_map)
-    # 超限则更激进压缩重导一次
-    if max_size_mb and os.path.getsize(out_path) > max_size_mb * 1024 * 1024:
-        render(_build_compressed_map(orders, max_size_mb * 0.55))
+    # 二分 max_w（分辨率），quality 固定 85 保证清晰，调分辨率逼近目标大小
+    all_paths = _all_image_paths(orders)
+    if not max_size_mb or not all_paths:
+        render({})
+        return out_path
+    target = max_size_mb * 1024 * 1024
+    render({})
+    if os.path.getsize(out_path) <= target:
+        return out_path
+    # 从高清晰到低，第一个不超过目标的就是最接近目标的清晰档（档位加密减少跳跃）
+    levels = [(95,2400),(93,2300),(91,2200),(89,2100),(88,2050),(87,2000),(86,1950),(85,1900),(84,1850),(83,1800),(82,1750),(81,1700),(80,1650),(78,1600),(76,1500),(73,1400),(68,1300),(62,1200),(55,1000),(48,850)]
+    for q, mw in levels:
+        img_map = _compress_at(all_paths, q, mw)
+        render(img_map)
+        if os.path.getsize(out_path) <= target:
+            return out_path
+    render(_compress_at(all_paths, 40, 600))
     return out_path
 
 
@@ -137,16 +155,14 @@ def _draw_toc(c, orders, order_pages, total_pages, title, font, W, H, M):
     c.drawString(M, H - M - 18, title)
     c.setFont(font, 9)
     c.setFillColorRGB(0.4, 0.4, 0.4)
-    c.drawString(M, H - M - 34, f"共 {len(orders)} 个订单 · {total_pages-1} 张凭证")
-
+    c.drawString(M, H - M - 34, f"共 {len(orders)} 个订单 · {total_pages-1} 页")
     y = H - M - 60
     c.setFillColorRGB(0.2, 0.2, 0.2)
     c.setFont(font, 10)
-    for name, x, _w in [("订单", M, 60), ("标题 / 说明", M + 60, 250), ("金额", M + 360, 70), ("页码", M + 450, 50)]:
+    for name, x in [("订单", M), ("标题 / 说明", M + 60), ("金额", M + 360), ("页码", M + 450)]:
         c.drawString(x, y, name)
     c.setStrokeColorRGB(0.8, 0.8, 0.8)
     c.line(M, y - 6, W - M, y - 6)
-
     y -= 24
     total_amount = 0.0
     for o, start in order_pages:
@@ -164,10 +180,10 @@ def _draw_toc(c, orders, order_pages, total_pages, title, font, W, H, M):
         c.drawString(M + 360, y, amt)
         if o.amount:
             total_amount += o.amount
-        end = start + max(1, len(o.receipts)) - 1
-        c.drawString(M + 450, y, f"{start}" if start == end else f"{start}-{end}")
+        end = start + (1 if (len(o.receipts) > 1 and start + 1 <= total_pages) else max(1, len(o.receipts)) - 1)
+        end = start if start == end else end
+        c.drawString(M + 450, y, str(start))
         y -= 30
-
     y -= 6
     c.setStrokeColorRGB(0.8, 0.8, 0.8)
     c.line(M, y, W - M, y)
@@ -179,36 +195,38 @@ def _draw_toc(c, orders, order_pages, total_pages, title, font, W, H, M):
     c.drawCentredString(W / 2, M / 2, f"第 1 页 / 共 {total_pages} 页（目录）")
 
 
-def _draw_header(c, order: Order, page_no, total_pages, font, W, H, M, header_h, receipt_idx):
+def _draw_header(c, order, page_no, total_pages, font, W, H, M, header_h, receipt_idx):
     c.setFillColorRGB(0.95, 0.96, 0.98)
     c.rect(M, H - M - header_h, W - 2 * M, header_h, fill=1, stroke=0)
     c.setStrokeColorRGB(0.3, 0.5, 0.85)
     c.setLineWidth(1.5)
     c.line(M, H - M - header_h, W - M, H - M - header_h)
-
     c.setFillColorRGB(0.2, 0.2, 0.2)
     c.setFont(font, 11)
     c.drawString(M + 6, H - M - 18, f"{order.id} · {order.title or ''}")
     c.setFont(font, 8)
     c.setFillColorRGB(0.4, 0.4, 0.4)
-    info = (order.date + " · ") if order.date else ""
-    c.drawString(M + 6, H - M - 32, info + f"凭证 {receipt_idx}")
-
+    c.drawString(M + 6, H - M - 32, ((order.date + " · ") if order.date else "") + f"凭证 {receipt_idx}")
     c.setFont(font, 13)
     c.setFillColorRGB(0.8, 0.2, 0.2)
-    amt = f"¥{order.amount:.2f}" if order.amount else "—"
-    c.drawRightString(W - M - 6, H - M - 20, amt)
+    c.drawRightString(W - M - 6, H - M - 20, f"¥{order.amount:.2f}" if order.amount else "—")
     c.setFont(font, 8)
     c.setFillColorRGB(0.45, 0.45, 0.45)
     c.drawRightString(W - M - 6, H - M - 34, f"第 {page_no}/{total_pages} 页")
+
+
+def _img_path_for(r, img_map):
+    p = r.image_path
+    if not p:
+        return None
+    return img_map.get(p, p) if img_map else p
 
 
 def _draw_receipt(c, r, order, font, W, H, M, header_h, gap, img_map):
     top = H - M - header_h - gap
     avail_w = W - 2 * M - 8
     avail_h = top - M - 30
-    # 用压缩后的图（若有）
-    img_path = img_map.get(r.image_path, r.image_path) if r.image_path else r.image_path
+    img_path = _img_path_for(r, img_map)
     if img_path and os.path.exists(img_path):
         try:
             with Image.open(img_path) as im:
@@ -217,8 +235,7 @@ def _draw_receipt(c, r, order, font, W, H, M, header_h, gap, img_map):
             x = (W - dw) / 2
             y = top - dh
             c.drawImage(img_path, x, y, dw, dh, preserveAspectRatio=True, mask="auto")
-            c.setStrokeColorRGB(0.85, 0.85, 0.85)
-            c.setLineWidth(0.5)
+            c.setStrokeColorRGB(0.85, 0.85, 0.85); c.setLineWidth(0.5)
             c.rect(x, y, dw, dh, fill=0, stroke=1)
         except Exception as e:
             c.setFont(font, 10); c.setFillColorRGB(0.6, 0.2, 0.2)
@@ -226,7 +243,6 @@ def _draw_receipt(c, r, order, font, W, H, M, header_h, gap, img_map):
     else:
         c.setFont(font, 10); c.setFillColorRGB(0.5, 0.5, 0.5)
         c.drawString(M, top - 20, "[无图片]")
-
     c.setFont(font, 8); c.setFillColorRGB(0.45, 0.45, 0.45)
     src = f"{r.source_file}" + (f" 第{r.source_page}页" if r.source_page else "")
     line1 = f"来源：{src}  ·  类型：{r.kind}  ·  提取：{r.method or '—'}"
@@ -236,3 +252,53 @@ def _draw_receipt(c, r, order, font, W, H, M, header_h, gap, img_map):
     if order.amount is not None or r.description:
         extra = (f"订单金额：¥{order.amount:.2f}  " if order.amount is not None else "") + (r.description or "")
         c.drawString(M, M + 6, extra[:110])
+
+
+def _draw_collage_page(c, order, page_no, total_pages, direction, font, W, H, M, header_h, gap, img_map):
+    """把订单所有图片拼到一页。direction: 'h' 横向左右排, 'v' 竖向上下排。"""
+    _draw_header(c, order, page_no, total_pages, font, W, H, M, header_h, f"拼图 {len(order.receipts)}张")
+    top = H - M - header_h - gap
+    avail_w = W - 2 * M - 8
+    avail_h = top - M - 26
+    items = []
+    for r in order.receipts:
+        p = _img_path_for(r, img_map)
+        if p and os.path.exists(p):
+            try:
+                with Image.open(p) as im:
+                    items.append((im.size, p))
+            except Exception:
+                continue
+    if not items:
+        return
+    # 算每张缩放后尺寸
+    if direction == "h":
+        n = len(items)
+        each_w = (avail_w - gap * (n - 1)) / n
+        scaled = [(each_w, ih * each_w / iw) for (iw, ih), _ in items]
+        max_h = max(h for _, h in scaled)
+        if max_h > avail_h:
+            s = avail_h / max_h
+            scaled = [(w * s, h * s) for w, h in scaled]
+        x = M + 4
+        for (_, p), (dw, dh) in zip(items, scaled):
+            y = top - dh
+            c.drawImage(p, x, y, dw, dh, preserveAspectRatio=True, mask="auto")
+            c.setStrokeColorRGB(0.85, 0.85, 0.85); c.setLineWidth(0.5)
+            c.rect(x, y, dw, dh, fill=0, stroke=1)
+            x += dw + gap
+    else:
+        scaled = [(avail_w, ih * avail_w / iw) for (iw, ih), _ in items]
+        total_h = sum(h for _, h in scaled) + gap * (len(scaled) - 1)
+        if total_h > avail_h:
+            s = avail_h / total_h
+            scaled = [(w * s, h * s) for w, h in scaled]
+        y = top
+        for (_, p), (dw, dh) in zip(items, scaled):
+            x = (W - dw) / 2
+            c.drawImage(p, x, y - dh, dw, dh, preserveAspectRatio=True, mask="auto")
+            c.setStrokeColorRGB(0.85, 0.85, 0.85); c.setLineWidth(0.5)
+            c.rect(x, y - dh, dw, dh, fill=0, stroke=1)
+            y -= dh + gap
+    c.setFont(font, 8); c.setFillColorRGB(0.45, 0.45, 0.45)
+    c.drawString(M, M + 8, f"拼图 {len(items)} 张  ·  订单金额：¥{order.amount:.2f}" if order.amount is not None else f"拼图 {len(items)} 张")

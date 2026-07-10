@@ -439,9 +439,10 @@ def api_export():
         max_mb = float((request.json or {}).get("max_size_mb") or 10)
     except Exception:
         max_mb = 10
+    collage = (request.json or {}).get("collage")
     out = os.path.join(save_dir, f"报销汇总_{uuid.uuid4().hex[:6]}.pdf")
     try:
-        export_pdf(orders, out, max_size_mb=max_mb)
+        export_pdf(orders, out, max_size_mb=max_mb, collage=collage)
     except Exception as e:
         return jsonify({"error": f"导出失败：{e}"}), 500
     STATE["last_pdf"] = out
