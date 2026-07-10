@@ -1,7 +1,7 @@
 #!/bin/bash
 # 打包成 macOS .app（双击运行）
 set -e
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")"
 
 echo "📦 安装 PyInstaller..."
 .venv/bin/pip install -q pyinstaller
