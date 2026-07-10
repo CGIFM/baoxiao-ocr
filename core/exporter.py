@@ -103,7 +103,7 @@ def export_pdf(orders: list, out_path: str, title: str = "报销凭证汇总",
         order_pages.append((o, page, uc))
         page += 1 if uc else max(1, len(o.receipts))
     total_pages = page - 1
-    toc_pages = [(o, p) for o, p, _ in order_pages]
+    toc_pages = [(o, start, 1 if uc else max(1, len(o.receipts))) for o, start, uc in order_pages]
 
     def render(img_map):
         c = canvas.Canvas(out_path, pagesize=A4)
@@ -164,7 +164,7 @@ def _draw_toc(c, orders, order_pages, total_pages, title, font, W, H, M):
     c.line(M, y - 6, W - M, y - 6)
     y -= 24
     total_amount = 0.0
-    for o, start in order_pages:
+    for o, start, n in order_pages:
         if y < M + 40:
             c.showPage(); y = H - M
         c.setFont(font, 10)
@@ -179,9 +179,8 @@ def _draw_toc(c, orders, order_pages, total_pages, title, font, W, H, M):
         c.drawString(M + 360, y, amt)
         if o.amount:
             total_amount += o.amount
-        end = start + (1 if (len(o.receipts) > 1 and start + 1 <= total_pages) else max(1, len(o.receipts)) - 1)
-        end = start if start == end else end
-        c.drawString(M + 450, y, str(start))
+        end = start + n - 1
+        c.drawString(M + 450, y, str(start) if n == 1 else f"{start}-{end}")
         y -= 30
     y -= 6
     c.setStrokeColorRGB(0.8, 0.8, 0.8)

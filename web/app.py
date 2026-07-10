@@ -240,7 +240,9 @@ def api_paste_image():
     target_oid = request.form.get("order_id") or ""
     oid = target_oid if target_oid not in ("", "new") else None
     force_new = target_oid == "new"
-    tmp = os.path.join(tempfile.gettempdir(), f"paste_{uuid.uuid4().hex[:6]}.png")
+    paste_dir = os.path.join(os.path.expanduser("~"), ".baoxiao-ocr", "paste")
+    os.makedirs(paste_dir, exist_ok=True)
+    tmp = os.path.join(paste_dir, f"paste_{uuid.uuid4().hex[:6]}.png")
     f.save(tmp)
     new_rs = scan_path(tmp, progress=lambda m: None)
     if not new_rs:
@@ -440,7 +442,7 @@ def api_export():
     except Exception:
         max_mb = 10
     collage = (request.json or {}).get("collage")
-    out = os.path.join(save_dir, f"报销汇总_{uuid.uuid4().hex[:6]}.pdf")
+    out = os.path.join(save_dir, f"报销汇总_{time.strftime('%Y%m%d_%H%M')}_{uuid.uuid4().hex[:4]}.pdf")
     try:
         export_pdf(orders, out, max_size_mb=max_mb, collage=collage)
     except Exception as e:
