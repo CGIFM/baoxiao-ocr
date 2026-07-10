@@ -314,7 +314,7 @@ async function exportPdf() {
   const maxMb = parseFloat($("#pdfMaxSize").value);
   const collageOn = $("#collageEnable").checked;
   const collage = { enabled: collageOn, per_order: state.collagePerOrder };
-  setStatus(`📄 导出中（≤${maxMb}MB${collageOn ? '·拼图' : ''}）…`);
+  setStatus(`📄 导出中（≤${maxMb}MB · 拼图:${collageOn ? '开' : '关'}）…`);
   const r = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ max_size_mb: maxMb, collage }) });
   const j = await r.json();
   if (j.error) return setStatus(j.error, "err");
